@@ -31,7 +31,7 @@
 | Hermes | `/v1/runs` | 服务端会话（storage 持 sessionId）；当前轮部件用规范 `text`/`image_url`，`conversation_history` 一律字符串（严格层 422 实锤，2026-09-24） |
 | OpenCode | `opencode serve` HTTP | 服务端会话；随机端口 → 推荐固定 `--port` |
 | OpenSquilla | 本地网关 `ws://…/ws` | 每对话一个网关会话；超 6 万字符附件变 `page-context.md` 文档上传；origin 白名单见安全模型页 |
-| Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi 适配统一 HTTP 协议；订阅登录即可当模型源 |
+| Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi/gemini 适配统一 HTTP 协议；订阅登录即可当模型源（gemini 为 Google 登录） |
 
 公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
 
