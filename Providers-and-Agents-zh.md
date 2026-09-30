@@ -1,0 +1,55 @@
+# Provider 层与 Agent 接入
+
+[English](Providers-and-Agents) | **中文**
+
+## 四种 wire protocol（apiStyle）
+
+`lib/llm-client.js` 是协议层。四条流共用一个 `openSSEStream()` 骨架（fetch / 错误分类 / 预算协商 / abort / SSE 切帧 / 收尾），每协议只留 `buildRequest` + 纯事件解析；SSE `data:` 载荷抽取单份（`sseDataPayload`，多行 data 合法拼接）：
+
+| apiStyle | 端点 | 备注 |
+|---|---|---|
+| `chat` | `/v1/chat/completions` | 另解析 DeepSeek 风格 `reasoning_content` |
+| `responses` | `/v1/responses` | 原生 `input_*` 多模态拼写 |
+| `anthropic` | `/v1/messages` | 显式 `cache_control` 两断点（系统提示 + 最后消息）——Anthropic 无隐式前缀缓存 |
+| `runs` | Hermes `/v1/runs` | agent 协议：审批/澄清/工具/思考事件 |
+
+`thinking: 'inline' | 'omit'`（默认 omit）控制推理文本是否包进一个 `<thinking>` 块内联在 delta 流里；**只有主聊天与追问卡用 inline**。runs 的 `reasoning.available` 是答案重放不是思考，echo guard 必须丢弃（ADR-0004）。
+
+## 回合请求阶梯
+
+主聊天的每-provider 请求形状四度重建（初始 / 溢出重建 / 续写 / 时间戳改写），收拢为 `createTurnRequest`（prepare / rebuildFrom / continueWith / rewriteWith）——chat-handler 留「何时」，阶梯管「如何」。**追问卡故意不并入**（独立会话语义，ADR-0007）。
+
+## 输出预算与截断
+
+- 默认 `max_tokens` 32768；服务器拒收超帽（400）时 `renegotiateOutputCap` 从错误文本提取真帽重试一次。
+- `finish_reason === 'length'` → **一次**静默续写（防重复指令，silent 第二趟）；仍截断 → DONE 带 `outputTruncated`，面板 toast + 「继续生成」按钮。这里没有暴露 max_tokens 手填框——「需要逐模型知识的旋钮是设计 bug」（用户原话）。
+
+## 四家 Agent
+
+| Agent | 通道 | 会话 |
+|---|---|---|
+| Hermes | `/v1/runs` | 服务端会话（storage 持 sessionId）；当前轮部件用规范 `text`/`image_url`，`conversation_history` 一律字符串（严格层 422 实锤，2026-09-24） |
+| OpenCode | `opencode serve` HTTP | 服务端会话；随机端口 → 推荐固定 `--port` |
+| OpenSquilla | 本地网关 `ws://…/ws` | 每对话一个网关会话；超 6 万字符附件变 `page-context.md` 文档上传；origin 白名单见安全模型页 |
+| Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi 适配统一 HTTP 协议；订阅登录即可当模型源 |
+
+公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
+
+## 审批 / 澄清中继
+
+agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` 单点中继（主聊天 tabId 键 / 追问卡 subId 键双路）。pending 条目的形状就是分派接口。UI 侧 `turn-chrome.js` 是主聊天与追问卡共享的回合外壳（思考中指示、工具进度、审批卡、用量 chip）。
+
+## Provider 选择 UI 的既定规则
+
+- 下拉**只列已配置**的 provider，可达者优先（稳定排序）；零配置时显示禁用占位项。
+- 存储的 activeProvider 不在已配置集 → 自动改选第一个配置项并持久化（修状态不是改偏好）；首次 ping 可达也自动切换（只一次）。
+- 多模型 provider：模型 ID 逗号分隔；下拉逐模型展开；`resolveChatModel` 只认仍属该 provider 的 activeModel。
+- LLM/Agent 两组都是 tab 式卡片（agent 组默认折叠；tab 顺序 [bridge, opencode, hermes] 被测试钉住）。
+
+## CAPABILITY_HINTS 经济学（ADR-0010，勿再提压缩）
+
+每 CHAT 回合系统提示 = 用户 systemPrompt + 回复语言行 + `CAPABILITY_HINTS` + `CHOICE_REQUEST_HINT`；必须保持**字节稳定前缀**（逐轮关键词门控会破坏 KV prompt-cache 从 0 开始的前缀）。每个残留条目都是用真渲染 bug 换来的——没有查过 AGENTS.md 历史不许「精简」它的 why 句。渲染器漏格式的修法是**更好的提示**，不是运行时检测。
+
+---
+
+> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-01。
