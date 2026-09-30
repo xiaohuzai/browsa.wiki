@@ -39,7 +39,16 @@
 
 对 agent provider，transcript 本来就在 agent 侧（agent 回合只发当前轮）——「让 agent 自己的 UI 接手会话」缺的只是**可发现性**。两件事：
 
-- **自动命名**：hermes 回合成功后一次性 `PATCH /api/sessions/{id}`（上游原版 API，服务端净化标题、精确重名拒收），标题 = `browsa：` + 当前轮首条用户文字（48 字封顶）。盖戳语义（`hermesSessionTitled_<provider>`，与会话 ID 同生命周期）：**成功与 4xx 都盖戳**（重名不许变成逐轮重试），仅传输失败（status 0）留给下个成功回合；PATCH 自身 10s 超时、await 与 2.5s 上限竞速，绝不拖慢 DONE。通道现状：Hermes（PATCH /api/sessions/{id}）+ **bridge/codex**（桥的 `POST /threads/{id}/title` → app-server `thread/name/set`，codex 0.149.1 实测：名字持久化进 state DB 并被 `codex resume` 按名/按 ID 双解析；claude 无 client 改名通道，且其会话**在交互式 resume 列表里不可见**（CLI 的列表构建器剔除 `entrypoint: sdk-*` 的转录——bridge/ACP 会话全是；且只扫当前 cwd 的项目目录，bridge 钉死自己的启动目录）。按 ID 直连仍通：单会话定位器扫**全部**项目目录找 `<id>.jsonl`，resume 路径无 entrypoint 门——所以 claude 的接续 = 抽屉复制 ID + `claude --resume <ID>`，列表浏览指望不上）；opencode/squilla 待逐家验证。追问卡的专用会话故意不命名。
+- **自动命名**：hermes 回合成功后一次性 `PATCH /api/sessions/{id}`（上游原版 API，服务端净化标题、精确重名拒收），标题 = `browsa：` + 当前轮首条用户文字（48 字封顶）。盖戳语义（`hermesSessionTitled_<provider>`，与会话 ID 同生命周期）：**成功与 4xx 都盖戳**（重名不许变成逐轮重试），仅传输失败（status 0）留给下个成功回合；PATCH 自身 10s 超时、await 与 2.5s 上限竞速，绝不拖慢 DONE。四家 bridge agent 的接续能力（2026-10-01 全量查证，源码级）：
+
+| agent | picker 可见 | 命名通道 | 接续方式 |
+|---|---|---|---|
+| codex | ✓（picker 条件 `has_user_event=1 AND title<>''`，真实回合即满足；DB 全局无 cwd 隔离） | 桥 `POST /threads/{id}/title` → app-server `thread/name/set`（已接） | 按名或按 ID `codex resume` |
+| claude | ✓（桥侧 transcriptFix 落盘把 `entrypoint: sdk-*` 翻成 `cli`，#56；Mac 实机确认） | 无 client 改名通道（claude-agent-acp 自带 AI 标题） | `claude --resume`（picker 或按 ID） |
+| pi | ✓（ACP 会话落 pi 自己的 cwd 范围存储，picker 同店可读；默认 Current Folder 范围，tab 切 All、ctrl+n 按名过滤） | pi 原生 `set_session_name` RPC（`session_info` 名条写入 jsonl）——pi-acp 只在回合内 `/name` 命令暴露，桥未接 | `pi --resume`（picker）/ `--session-id <ID>` |
+| gemini | ✓（列表只剔除 `kind:"subagent"`，bridge 会话 `kind:"main"` 在列；`~/.gemini/tmp/<cwd>/chats/` 同店） | 无命名通道（标题取首条用户消息） | `gemini --resume`（index/ID，cwd 范围） |
+
+opencode/squilla 待逐家验证。追问卡的专用会话故意不命名。
 - **会话 ID 可见**：`storage.getAgentSessionInfo` 单点持有四种 agent 的会话键形状（bridge 按端点，`activeModel || baseUrl`）；会话抽屉列表上方渲染「Agent 会话」行（短 ID + 复制），LLM provider / 无会话时隐藏。
 
 ## 审批 / 澄清中继
