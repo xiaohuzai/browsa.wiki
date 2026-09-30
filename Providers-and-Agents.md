@@ -35,6 +35,13 @@ The per-provider request shape is rebuilt four times in the main chat (initial /
 
 The shared layer `lib/agent-turn.js`: an agent turn sends ONLY the user's current turn + the trailing page-context run (the transcript lives server-side; history is never resent). Images go through `pickTurnImages` (≤8 images / ≤3MiB URL budget; attach-time and send-time gates mirror each other). Switching to an agent provider mid-conversation offers 「带上当前对话继续」= a one-shot `backfill` (plain-text transcript, 200K-char tail cap).
 
+## Cross-entry handoff: agent-side session naming & ID (2026-10-01)
+
+For agent providers the transcript already lives server-side (agent turns send only the current turn) — "let the agent's own UI take over" needs **discoverability**, not data movement. Two pieces:
+
+- **Automatic naming**: after a successful Hermes turn, one-shot `PATCH /api/sessions/{id}` (upstream-original API; the server sanitizes titles and rejects exact conflicts) sets the title to `browsa:` + the first line of the current turn's user text (48-char cap). Stamp-once semantics (`hermesSessionTitled_<provider>`, same lifecycle as the session id): **success AND 4xx stamp** (a title conflict must not become a per-turn retry loop); only transport failures (status 0) stay unstamped for the next successful turn. The PATCH times out at 10s and its await races a 2.5s cap so DONE is never hung. Hermes only for now (opencode/squilla/bridge naming channels unverified; the detail thread's dedicated sessions are deliberately NOT titled).
+- **Session-ID display**: `storage.getAgentSessionInfo` single-owns the per-kind session-key shapes (bridge keyed per endpoint via `activeModel || baseUrl`); the sessions drawer renders an "Agent session" line (short id + copy) above the list, hidden for LLM providers / when no session exists.
+
 ## Approval / clarify relay
 
 Agent tool approvals and clarification prompts relay through `lib/handlers/approval-relay.js` (main chat keyed by tabId, detail thread by subId). The pending-entry shape IS the dispatch interface. On the UI side, `turn-chrome.js` is the turn chrome shared by both surfaces (wait indicator, tool progress, approval/clarify cards, usage chip).
@@ -52,4 +59,4 @@ Every CHAT turn's system prompt = user systemPrompt + reply-language line + `CAP
 
 ---
 
-> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-01.
+> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-01 (incl. cross-entry handoff).

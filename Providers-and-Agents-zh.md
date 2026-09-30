@@ -35,6 +35,13 @@
 
 公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
 
+## 跨入口接力：agent 侧会话命名与 ID（2026-10-01）
+
+对 agent provider，transcript 本来就在 agent 侧（agent 回合只发当前轮）——「让 agent 自己的 UI 接手会话」缺的只是**可发现性**。两件事：
+
+- **自动命名**：hermes 回合成功后一次性 `PATCH /api/sessions/{id}`（上游原版 API，服务端净化标题、精确重名拒收），标题 = `browsa：` + 当前轮首条用户文字（48 字封顶）。盖戳语义（`hermesSessionTitled_<provider>`，与会话 ID 同生命周期）：**成功与 4xx 都盖戳**（重名不许变成逐轮重试），仅传输失败（status 0）留给下个成功回合；PATCH 自身 10s 超时、await 与 2.5s 上限竞速，绝不拖慢 DONE。目前仅 Hermes（opencode/squilla/bridge 的命名通道待逐家验证；追问卡的专用会话故意不命名）。
+- **会话 ID 可见**：`storage.getAgentSessionInfo` 单点持有四种 agent 的会话键形状（bridge 按端点，`activeModel || baseUrl`）；会话抽屉列表上方渲染「Agent 会话」行（短 ID + 复制），LLM provider / 无会话时隐藏。
+
 ## 审批 / 澄清中继
 
 agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` 单点中继（主聊天 tabId 键 / 追问卡 subId 键双路）。pending 条目的形状就是分派接口。UI 侧 `turn-chrome.js` 是主聊天与追问卡共享的回合外壳（思考中指示、工具进度、审批卡、用量 chip）。
@@ -52,4 +59,4 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 
 ---
 
-> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-01。
+> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-01（含跨入口接力）。
