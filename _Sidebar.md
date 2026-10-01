@@ -24,3 +24,58 @@
 - [README](https://github.com/xiaohuzai/browsa#readme)
 - [用户指南 / User guide](https://xiaohuzai.github.io/browsa/guide/providers.html)
 - [ADR 目录 / ADR index](https://github.com/xiaohuzai/browsa/tree/main/docs/adr)
+
+**日本語**
+- [ホーム](Home-ja)
+- [アーキテクチャ](Architecture-ja)
+- [レンダリングパイプライン](Rendering-Pipeline-ja)
+- [ストレージモデル](Storage-Model-ja)
+- [プロバイダとエージェント](Providers-and-Agents-ja)
+- [ASR と動画解析](ASR-and-Video-Analysis-ja)
+- [セキュリティモデル](Security-Model-ja)
+- [設計判断](Design-Decisions-ja)
+- [コントリビューティング](Contributing-ja)
+
+**한국어**
+- [홈](Home-ko)
+- [아키텍처](Architecture-ko)
+- [렌더링 파이프라인](Rendering-Pipeline-ko)
+- [스토리지 모델](Storage-Model-ko)
+- [프로바이더와 에이전트](Providers-and-Agents-ko)
+- [ASR 및 영상 분석](ASR-and-Video-Analysis-ko)
+- [보안 모델](Security-Model-ko)
+- [설계 결정](Design-Decisions-ko)
+- [기여하기](Contributing-ko)
+
+**Español**
+- [Inicio](Home-es)
+- [Arquitectura](Architecture-es)
+- [Pipeline de renderizado](Rendering-Pipeline-es)
+- [Modelo de almacenamiento](Storage-Model-es)
+- [Proveedores y agentes](Providers-and-Agents-es)
+- [ASR y análisis de vídeo](ASR-and-Video-Analysis-es)
+- [Modelo de seguridad](Security-Model-es)
+- [Decisiones de diseño](Design-Decisions-es)
+- [Contribuir](Contributing-es)
+
+**Português**
+- [Início](Home-pt)
+- [Arquitetura](Architecture-pt)
+- [Pipeline de renderização](Rendering-Pipeline-pt)
+- [Modelo de armazenamento](Storage-Model-pt)
+- [Provedores e agentes](Providers-and-Agents-pt)
+- [ASR e análise de vídeo](ASR-and-Video-Analysis-pt)
+- [Modelo de segurança](Security-Model-pt)
+- [Decisões de design](Design-Decisions-pt)
+- [Contribuindo](Contributing-pt)
+
+**Русский**
+- [Главная](Home-ru)
+- [Архитектура](Architecture-ru)
+- [Конвейер рендеринга](Rendering-Pipeline-ru)
+- [Модель хранения](Storage-Model-ru)
+- [Провайдеры и агенты](Providers-and-Agents-ru)
+- [ASR и анализ видео](ASR-and-Video-Analysis-ru)
+- [Модель безопасности](Security-Model-ru)
+- [Проектные решения](Design-Decisions-ru)
+- [Участие в разработке](Contributing-ru)
