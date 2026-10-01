@@ -1,6 +1,6 @@
 # Contributing
 
-**English** | [中文](Contributing-zh)
+**English** | [中文](Contributing-zh) | [日本語](Contributing-ja) | [한국어](Contributing-ko) | [Español](Contributing-es) | [Português](Contributing-pt) | [Русский](Contributing-ru)
 
 ## Commands
 

@@ -1,6 +1,6 @@
 # 设计决策——「browsa 为什么不做 X」
 
-[English](Design-Decisions) | **中文**
+[English](Design-Decisions) | **中文** | [日本語](Design-Decisions-ja) | [한국어](Design-Decisions-ko) | [Español](Design-Decisions-es) | [Português](Design-Decisions-pt) | [Русский](Design-Decisions-ru)
 
 这些是**拍过板的决定**。每条都有真实的失败/论证历史，没有新事实不要翻案（正式记录在 [docs/adr](https://github.com/xiaohuzai/browsa/tree/main/docs/adr)，本页是人读版索引）。
 

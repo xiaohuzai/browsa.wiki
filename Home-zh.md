@@ -1,6 +1,6 @@
 # browsa Wiki（中文）
 
-[English](Home) | **中文**
+[English](Home) | **中文** | [日本語](Home-ja) | [한국어](Home-ko) | [Español](Home-es) | [Português](Home-pt) | [Русский](Home-ru)
 
 browsa 是一个 Chrome MV3 侧边栏对话扩展：把你自己的模型 / 智能体端点——云端的、本地的、自建的——搬进网页旁边的侧边栏，并能把正在读的页面（文章、PDF、视频、音频）附进模型上下文。无账号、无遥测、扩展源码零构建。
 

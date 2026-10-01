@@ -1,6 +1,6 @@
 # Providers and Agents
 
-**English** | [中文](Providers-and-Agents-zh)
+**English** | [中文](Providers-and-Agents-zh) | [日本語](Providers-and-Agents-ja) | [한국어](Providers-and-Agents-ko) | [Español](Providers-and-Agents-es) | [Português](Providers-and-Agents-pt) | [Русский](Providers-and-Agents-ru)
 
 ## Four wire protocols (apiStyle)
 

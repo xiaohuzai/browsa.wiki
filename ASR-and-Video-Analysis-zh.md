@@ -1,6 +1,6 @@
 # ASR 与视听精读
 
-[English](ASR-and-Video-Analysis) | **中文**
+[English](ASR-and-Video-Analysis) | **中文** | [日本語](ASR-and-Video-Analysis-ja) | [한국어](ASR-and-Video-Analysis-ko) | [Español](ASR-and-Video-Analysis-es) | [Português](ASR-and-Video-Analysis-pt) | [Русский](ASR-and-Video-Analysis-ru)
 
 给无字幕的 B 站 / YouTube 视频点 📎，browsa 在页面里拿音频、跑云端 ASR，产出带 `[mm:ss]` 的转写（或对视频本身做「视听精读」：语音+画面的图文文档）。ASR 供应商目前是火山方舟（Volcengine Ark）。
 

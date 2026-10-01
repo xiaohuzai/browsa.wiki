@@ -1,6 +1,6 @@
 # 参与开发
 
-[English](Contributing) | **中文**
+[English](Contributing) | **中文** | [日本語](Contributing-ja) | [한국어](Contributing-ko) | [Español](Contributing-es) | [Português](Contributing-pt) | [Русский](Contributing-ru)
 
 ## 命令
 

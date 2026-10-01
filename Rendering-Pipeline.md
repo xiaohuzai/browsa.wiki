@@ -1,6 +1,6 @@
 # Rendering Pipeline
 
-**English** | [中文](Rendering-Pipeline-zh)
+**English** | [中文](Rendering-Pipeline-zh) | [日本語](Rendering-Pipeline-ja) | [한국어](Rendering-Pipeline-ko) | [Español](Rendering-Pipeline-es) | [Português](Rendering-Pipeline-pt) | [Русский](Rendering-Pipeline-ru)
 
 The Markdown → trusted-HTML pipeline for assistant bubbles lives in `lib/sidepanel/render.js`. **The order of operations is load-bearing**:
 

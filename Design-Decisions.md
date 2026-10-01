@@ -1,6 +1,6 @@
 # Design Decisions — "why doesn't browsa do X"
 
-**English** | [中文](Design-Decisions-zh)
+**English** | [中文](Design-Decisions-zh) | [日本語](Design-Decisions-ja) | [한국어](Design-Decisions-ko) | [Español](Design-Decisions-es) | [Português](Design-Decisions-pt) | [Русский](Design-Decisions-ru)
 
 These decisions are SETTLED. Each one has a real failure/argument history behind it; do not re-propose without new facts. The formal records live in [docs/adr](https://github.com/xiaohuzai/browsa/tree/main/docs/adr) — this page is the human-readable index.
 

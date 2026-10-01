@@ -1,6 +1,6 @@
 # Security Model
 
-**English** | [中文](Security-Model-zh)
+**English** | [中文](Security-Model-zh) | [日本語](Security-Model-ja) | [한국어](Security-Model-ko) | [Español](Security-Model-es) | [Português](Security-Model-pt) | [Русский](Security-Model-ru)
 
 browsa feeds arbitrary web content to models, renders model output inside an extension page, and sends cookie-bearing requests to CDNs on the user's behalf — the security boundaries all sit on those three chains. Principle: **fail open to "keep the raw artifact", never silently produce wrong data**.
 

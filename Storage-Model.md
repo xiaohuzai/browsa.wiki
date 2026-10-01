@@ -1,6 +1,6 @@
 # Storage Model
 
-**English** | [中文](Storage-Model-zh)
+**English** | [中文](Storage-Model-zh) | [日本語](Storage-Model-ja) | [한국어](Storage-Model-ko) | [Español](Storage-Model-es) | [Português](Storage-Model-pt) | [Русский](Storage-Model-ru)
 
 All user data lives in `chrome.storage.local`, wrapped by `lib/storage.js`. No account, no server.
 

@@ -1,6 +1,6 @@
 # 架构总览
 
-[English](Architecture) | **中文**
+[English](Architecture) | **中文** | [日本語](Architecture-ja) | [한국어](Architecture-ko) | [Español](Architecture-es) | [Português](Architecture-pt) | [Русский](Architecture-ru)
 
 browsa 是 Chrome MV3 扩展，侧边栏对话 UI。**扩展源码零构建**——所有 JS 由 Chrome 直接加载，唯一的构建步骤（`build/build.mjs`）只负责用 esbuild 打包 vendor 库。
 

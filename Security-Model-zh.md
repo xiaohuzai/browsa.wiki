@@ -1,6 +1,6 @@
 # 安全模型
 
-[English](Security-Model) | **中文**
+[English](Security-Model) | **中文** | [日本語](Security-Model-ja) | [한국어](Security-Model-ko) | [Español](Security-Model-es) | [Português](Security-Model-pt) | [Русский](Security-Model-ru)
 
 browsa 把任意网页内容喂给模型、在扩展页面里渲染模型输出、还替用户向 CDN 发带 cookie 的请求——安全边界都在这几条链上。原则：**fail-open 到「保留原文」，绝不静默出错数据**。
 

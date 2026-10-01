@@ -1,6 +1,6 @@
 # Provider 层与 Agent 接入
 
-[English](Providers-and-Agents) | **中文**
+[English](Providers-and-Agents) | **中文** | [日本語](Providers-and-Agents-ja) | [한국어](Providers-and-Agents-ko) | [Español](Providers-and-Agents-es) | [Português](Providers-and-Agents-pt) | [Русский](Providers-and-Agents-ru)
 
 ## 四种 wire protocol（apiStyle）
 

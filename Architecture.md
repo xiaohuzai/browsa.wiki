@@ -1,6 +1,6 @@
 # Architecture
 
-**English** | [中文](Architecture-zh)
+**English** | [中文](Architecture-zh) | [日本語](Architecture-ja) | [한국어](Architecture-ko) | [Español](Architecture-es) | [Português](Architecture-pt) | [Русский](Architecture-ru)
 
 browsa is a Chrome MV3 extension with a side-panel chat UI. **The extension source has no build step** — Chrome loads every JS file directly; the only build (`build/build.mjs`) bundles vendor libraries with esbuild.
 

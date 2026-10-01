@@ -1,6 +1,6 @@
 # browsa Wiki
 
-**English** | [中文](Home-zh)
+**English** | [中文](Home-zh) | [日本語](Home-ja) | [한국어](Home-ko) | [Español](Home-es) | [Português](Home-pt) | [Русский](Home-ru)
 
 browsa is a Chrome MV3 side-panel chat extension: it moves *your own* model and agent endpoints — cloud, local, or self-hosted — into a side panel next to any web page, and attaches the page you are reading (article, PDF, video, audio) as model context. No account, no telemetry, no build step for the extension source.
 

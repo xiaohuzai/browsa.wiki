@@ -1,6 +1,6 @@
 # 渲染管线
 
-[English](Rendering-Pipeline) | **中文**
+[English](Rendering-Pipeline) | **中文** | [日本語](Rendering-Pipeline-ja) | [한국어](Rendering-Pipeline-ko) | [Español](Rendering-Pipeline-es) | [Português](Rendering-Pipeline-pt) | [Русский](Rendering-Pipeline-ru)
 
 助手气泡的 Markdown → 可信 HTML 全链路在 `lib/sidepanel/render.js`。**顺序不可换**：
 

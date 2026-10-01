@@ -1,6 +1,6 @@
 # 存储模型
 
-[English](Storage-Model) | **中文**
+[English](Storage-Model) | **中文** | [日本語](Storage-Model-ja) | [한국어](Storage-Model-ko) | [Español](Storage-Model-es) | [Português](Storage-Model-pt) | [Русский](Storage-Model-ru)
 
 全部用户数据都在 `chrome.storage.local`，由 `lib/storage.js` 包装。没有账号、没有服务端。
 

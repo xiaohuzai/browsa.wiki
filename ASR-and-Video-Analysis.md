@@ -1,6 +1,6 @@
 # ASR and Video Analysis
 
-**English** | [中文](ASR-and-Video-Analysis-zh)
+**English** | [中文](ASR-and-Video-Analysis-zh) | [日本語](ASR-and-Video-Analysis-ja) | [한국어](ASR-and-Video-Analysis-ko) | [Español](ASR-and-Video-Analysis-es) | [Português](ASR-and-Video-Analysis-pt) | [Русский](ASR-and-Video-Analysis-ru)
 
 Attach a subtitle-less Bilibili / YouTube video and browsa fetches the audio in-page, runs cloud ASR, and produces a `[mm:ss]` transcript — or runs 视听精读 (audiovisual deep-read): a figure-and-text document of speech + visuals. The ASR provider today is Volcengine Ark.
 
