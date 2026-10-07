@@ -30,7 +30,7 @@
 |---|---|---|
 | Hermes | `/v1/runs` | 服务端会话（storage 持 sessionId）；当前轮部件用规范 `text`/`image_url`，`conversation_history` 一律字符串（严格层 422 实锤，2026-09-24） |
 | OpenCode | `opencode serve` HTTP | 服务端会话；随机端口 → 推荐固定 `--port` |
-| OpenSquilla | 本地网关 `ws://…/ws` | 每对话一个网关会话；超 6 万字符附件变 `page-context.md` 文档上传；origin 白名单见安全模型页 |
+| OpenSquilla | 本地网关 `ws://…/ws` | 每对话一个网关会话（`webchat` 种类——app 侧边栏隐藏 cli 类会话，webchat 才可见、可接力）；超 6 万字符附件变 `page-context.md` 文档上传；origin 白名单见安全模型页 |
 | Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi/gemini 适配统一 HTTP 协议；订阅登录即可当模型源（gemini 为 Google 登录） |
 
 公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
@@ -48,7 +48,7 @@
 | pi | ✓（ACP 会话落 pi 自己的 cwd 范围存储，picker 同店可读；默认 Current Folder 范围，tab 切 All、ctrl+n 按名过滤） | pi 原生 `set_session_name` RPC（`session_info` 名条写入 jsonl）——pi-acp 只在回合内 `/name` 命令暴露，桥未接 | `pi --resume`（picker）/ `--session-id <ID>` |
 | gemini | ✓（列表只剔除 `kind:"subagent"`，bridge 会话 `kind:"main"` 在列；`~/.gemini/tmp/<cwd>/chats/` 同店） | 无命名通道（标题取首条用户消息） | `gemini --resume`（index/ID，cwd 范围） |
 
-opencode/squilla 待逐家验证。追问卡的专用会话故意不命名。
+squilla ✓（2026-10-07：v4 WS `sessions.rename {key, displayName}`，gateway ≥0.5.5——源起 gateway 实测改名入列 `sessions.list`）。会话本身也已侧边栏可见：browsa 新会话用 `sessions.create kind:'webchat'` 建（key `agent:main:webchat:*`，app 侧边栏**有意隐藏** cli 类会话；webchat 键归类普通聊天、直接出现在列表里，实测 `surface=webchat, sessionKind=chat`）；大文本的准入改写按**发送时** `_source` hint 判定而非会话键（cli hint 照发，3 万字符实测 `message_len=30086, attachments_count=0` 原样直达——0.5.4 的预览降级坑不会复发）。存量 cli 会话仍可从 browsa 续聊（app 里浏览不到）。opencode 仍待验证。追问卡的专用会话故意不命名、保持 cli 种类不进侧边栏。
 - **会话 ID 可见**：`storage.getAgentSessionInfo` 单点持有四种 agent 的会话键形状（bridge 按端点，`activeModel || baseUrl`）；会话抽屉列表上方渲染「Agent 会话」行（短 ID + 复制），LLM provider / 无会话时隐藏。
 
 ## 审批 / 澄清中继
