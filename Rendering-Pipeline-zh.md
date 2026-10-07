@@ -23,12 +23,14 @@
 
 | 围栏 | 渲染器 | vendor | 要点 |
 |---|---|---|---|
-| ```mermaid | `renderMermaid` | mermaid | `securityLevel:'loose'`（foreignObject 里跑 KaTeX）+ `sanitizeMermaidSvg` 消毒（load-bearing 安全件）；渲染失败有 AI 修复卡（REPAIR_MERMAID） |
+| ```mermaid | `renderMermaid` | mermaid | `securityLevel:'loose'`（foreignObject 里跑 KaTeX）+ `sanitizeMermaidSvg` 消毒（load-bearing 安全件）；渲染失败有 AI 修复卡（REPAIR_MERMAID）；timeline 围栏的不可断 CJK 长串渲染前预插 `<br>`（上游盒宽硬编码） |
 | ```echarts | `renderEcharts` | echarts | 默认 `'dark'` 主题 + 透明底，除非模型自指 backgroundColor |
 | ```markmap | `renderMarkmap` | markmap lib+view | 必须 `pre.replaceWith(wrapper)` **先于** `Markmap.create()`（布局要量文本）；`mm.rescale()` 是相对倍率，缩放走 `_markmapZoomBy` 绝对换算 |
 | ```smiles | `renderSmiles` | RDKit MinimalLib WASM | `get_mol`/`get_rxn`；**RDKit 兼任校验器**（化学不可能 → 显式错误条 + 保留原文）；描述符行（MW/logP/TPSA…）；暗色重描墨色但**保 CPK 杂原子色**（化学语义，禁 CSS 反色） |
 | ```pdb | `renderPdb` | Mol*（RAW 拷贝 IIFE） | `parsePdbBlock` 分类：RCSB ID / AlphaFold `AF-…-F1`（经 API 解析当前版本）/ 内联坐标；`applyPreset` 的 representation id 必须走 `representationPreset` 参数；WebGL 上下文有全局 Set 跟踪并 dispose（浏览器 ~16 个上限） |
 | ```dot | `renderDot` | @viz-js/viz（WASM 内联 base64） | 默认黑墨重映射 + 对比度救援；无效 DOT → 错误条 + 保留原文（无 AI 修复）；模型契约：`ID [label="…"]` 才合法 |
+
+**挂载后文本贴合（2026-10-07）**：每张 mermaid/dot SVG 挂载后跑 `fitSvgShapesToText`——布局期度量系统性低估 CJK（viz-js WASM 字体表约 0.86em/字 vs 真实 1.0em/字；mermaid timeline 盒宽硬编码），叶子节点形状按浏览器真实度量撑到包住文本（getBBox/getCTM，仅接受平移+等比缩放矩阵）。规则性 fail-open：集群/边（多形状组）跳过、只放大不缩小、增幅 2× 封顶、旋转矩阵放弃、无 getBBox（jsdom）整段跳过。
 
 渲染契约（教模型发什么围栏）只有一个文本源：`lib/prompt-assembly.js` 的 `CAPABILITY_HINTS_ENTRIES`——LLM/Hermes 系统通道的 `CAPABILITY_HINTS` 与 agent 首轮的 `AGENT_RENDER_HINT` 都是它的拼装，**不许再出现手抄镜像**（历史上 ```nn 就因镜像漏更新断供一天）。
 
@@ -44,4 +46,4 @@
 
 ---
 
-> 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-10-01。
+> 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-10-07（挂载后文本贴合 + timeline CJK 断行）。

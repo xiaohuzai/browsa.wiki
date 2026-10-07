@@ -35,6 +35,8 @@ The per-provider request shape is rebuilt four times in the main chat (initial /
 
 The shared layer `lib/agent-turn.js`: an agent turn sends ONLY the user's current turn + the trailing page-context run (the transcript lives server-side; history is never resent). Images go through `pickTurnImages` (≤8 images / ≤3MiB URL budget; attach-time and send-time gates mirror each other). Switching to an agent provider mid-conversation offers 「带上当前对话继续」= a one-shot `backfill` (plain-text transcript, 200K-char tail cap).
 
+**Squilla stream text routing (2026-10-07)**: `session.event.text_delta` carries `presentation` — `intermediate` (post-tool narration) folds into the `<thinking>` channel; pre-tool preamble (streamed as `answer` on purpose, upstream issue #358) is retroactively folded at the first tool boundary; `answer_generation_reset` (ensemble/fallback) drops the stale answer run and splices the authoritative snapshot. The corrected `full` rides DONE — `SUBCHAT_DONE` carries it too, so the detail-thread card renders it and feeds it to the next turn's transcript.
+
 ## Cross-entry handoff: agent-side session naming & ID (2026-10-01)
 
 For agent providers the transcript already lives server-side (agent turns send only the current turn) — "let the agent's own UI take over" needs **discoverability**, not data movement. Two pieces:
@@ -59,4 +61,4 @@ Every CHAT turn's system prompt = user systemPrompt + reply-language line + `CAP
 
 ---
 
-> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-01 (incl. cross-entry handoff).
+> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-07 (squilla stream text routing).

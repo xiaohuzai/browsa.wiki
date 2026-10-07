@@ -17,7 +17,7 @@
 5. **解码成 16kHz 单声道 WAV（方舟路径）**：B 站 m4s 是纯音频 fMP4 容器，Ark 按内容误判成「视频」→ `Invalid video_url` → 状态 failed；WAV 是实测唯一稳的。Web Audio 解码 + 手写线性插值重采样（纯函数，Node 可测）。解码在所有供应商身上都兼任截断校验（解码时长 ≥ 视频时长 90%）；百炼路径校验完就把 WAV 丢掉、**直传原始字节**（m4s/m4a，约 1/4 体积）——DashScope 的 OSS 是纯存储，没有按内容分类这回事。
 6. 上传——按适配器分派。**方舟**：Files API ≤512MB multipart，`expire_at` = 30 天；`browsaArkFileCache` 缓存 file_id（键 = base|key指纹|assetId），30 天内同一视频免重传（复用前 GET 探活）。**百炼**：getPolicy → OSS multipart → `oss://` key（≤1GB、48 小时、绑定上传时的模型——缓存键追加 `|provider:model`、TTL 降到 48h；没有探活 API 可用）。
 7. 转写，流式。**方舟**：轮询文件预处理 → `/responses`（`input_audio.file_id`）。**百炼**：无轮询；omni 系走 `/chat/completions`（`input_audio.data = oss://` + `X-DashScope-OssResourceResolve` 头）；录音转写系（`*-filetrans`/fun-asr/paraformer）提交异步任务（`X-DashScope-Async`）→ 轮询 `/api/v1/tasks/{id}` → 把结果 JSON 的句级毫秒时间戳 + speaker_id **确定性映射**成同样的 `[mm:ss] [说话人N]` 行——原生时间戳与原生说话人分离取代 prompt 纪律，12h 上限，支持即时热词（`parameters.vocabulary`）。
-8. `ATTACH_ASR_CONFIRM` 落库 + `videoSrc` 盖章（时间戳胶囊/时间线抽屉的前提）。
+8. `ATTACH_ASR_CONFIRM` 落库 + `videoSrc` 盖章（时间戳胶囊/时间线抽屉的前提；追问卡继承宿主盖章，卡内生成的时间戳同样可跳转——2026-10-07）。
 
 ## 截断防御——绝不静默存半截转写（真事故驱动的四层）
 

@@ -23,12 +23,14 @@ The Markdown → trusted-HTML pipeline for assistant bubbles lives in `lib/sidep
 
 | Fence | Renderer | Vendor | Notes |
 |---|---|---|---|
-| ```mermaid | `renderMermaid` | mermaid | `securityLevel:'loose'` (KaTeX in foreignObject) + `sanitizeMermaidSvg` (load-bearing security); AI repair card on parse failure (REPAIR_MERMAID) |
+| ```mermaid | `renderMermaid` | mermaid | `securityLevel:'loose'` (KaTeX in foreignObject) + `sanitizeMermaidSvg` (load-bearing security); AI repair card on parse failure (REPAIR_MERMAID); timeline fences pre-split unbreakable CJK runs with `<br>` before render (upstream box width hardcoded) |
 | ```echarts | `renderEcharts` | echarts | built-in `'dark'` theme + transparent canvas unless the model names its own |
 | ```markmap | `renderMarkmap` | markmap lib+view | `pre.replaceWith(wrapper)` BEFORE `Markmap.create()` (layout measures text); `mm.rescale()` is a RELATIVE multiplier — zoom goes through `_markmapZoomBy`'s absolute conversion |
 | ```smiles | `renderSmiles` | RDKit MinimalLib WASM | `get_mol`/`get_rxn`; RDKit doubles as the validator (chemically impossible → explicit error note, raw block kept); descriptor line (MW/logP/TPSA…); dark mode re-inks strokes but KEEPS CPK heteroatom colors (chemistry semantics — never CSS-invert) |
 | ```pdb | `renderPdb` | Mol* (RAW-copied IIFE) | `parsePdbBlock` classifies: RCSB ID / AlphaFold `AF-…-F1` (current model resolved via API) / inline coordinates; the representation preset must ride `representationPreset`; live viewers tracked and disposed (browsers cap ~16 WebGL contexts) |
 | ```dot | `renderDot` | @viz-js/viz (base64-inlined WASM) | default-black ink remap + contrast rescue; invalid DOT → error note + raw code kept (no AI repair); model contract: `ID [label="…"]` only |
+
+**Post-mount text-fit (2026-10-07)**: `fitSvgShapesToText` runs on every mermaid/dot SVG right after insertion — layout-time metrics systematically undershoot CJK (viz-js's WASM font tables estimate ~0.86em/char vs the real 1.0em/char; mermaid timeline hardcodes its box width), so leaf node shapes are grown to the browser-measured text extents (getBBox/getCTM, translate + uniform-scale matrices only). Fail-open by construction: clusters/edges (multi-shape groups) skipped, grow-only, growth capped at 2×, rotated matrices rejected, no getBBox (jsdom) → whole pass no-ops.
 
 The render contract (what the model is taught to emit) has ONE text source: `CAPABILITY_HINTS_ENTRIES` in `lib/prompt-assembly.js` — `CAPABILITY_HINTS` (LLM/Hermes system channel) and `AGENT_RENDER_HINT` (agent first turn) are both assemblies of it. **No hand-mirrors may reappear** (the old ```nn mirror missed an update for a day).
 
@@ -44,4 +46,4 @@ The render contract (what the model is taught to emit) has ONE text source: `CAP
 
 ---
 
-> Source of truth: AGENTS.md "sidepanel.js module split" (render.js / mermaid-utils / chem / dot), "Renderer-vendor audit", 批B/批C invariants; ADR-0008 / 0010 / 0011. Synced 2026-10-01.
+> Source of truth: AGENTS.md "sidepanel.js module split" (render.js / mermaid-utils / chem / dot), "Renderer-vendor audit", 批B/批C invariants; ADR-0008 / 0010 / 0011. Synced 2026-10-07 (post-mount text-fit + timeline CJK break).

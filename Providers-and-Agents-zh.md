@@ -35,6 +35,8 @@
 
 公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
 
+**Squilla 流文本路由（2026-10-07）**：`session.event.text_delta` 带 `presentation` 标记——`intermediate`（工具调用后的步骤叙述）折进 `<thinking>` 通道；工具前导句（上游为流式不卡顿故意标 `answer` 先播，issue #358）在首个工具边界被追溯折叠；`answer_generation_reset`（多模型融合/回退）丢弃陈旧回答、静默拼入权威快照。纠正后的 `full` 随 DONE 下发——`SUBCHAT_DONE` 也携带，追问卡终渲与续轮转录都改用之。
+
 ## 跨入口接力：agent 侧会话命名与 ID（2026-10-01）
 
 对 agent provider，transcript 本来就在 agent 侧（agent 回合只发当前轮）——「让 agent 自己的 UI 接手会话」缺的只是**可发现性**。两件事：
@@ -68,4 +70,4 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 
 ---
 
-> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-01（含跨入口接力）。
+> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-07（squilla 流文本路由）。
