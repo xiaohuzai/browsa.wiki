@@ -32,7 +32,7 @@
 
 ## 平台差异速记
 
-- **B 站**：`/x/player/wbi/v2` 字幕轨 + CDN 字幕 JSON 主动拉，与 CC 开关无关。
+- **B 站**：`/x/player/wbi/v2` 字幕轨 + CDN 字幕 JSON 主动拉，与 CC 开关无关。 分P（`?p=`）视频的字幕/总结/章节全部按当前页的 cid 取（2026-10-07 修复：旧 `pages[0]` 取法让 P2+ 附加拿到 P1 的字幕）；UP主章节（`view_points`）同乘这条播放器响应。
 - **YouTube**：WEB 客户端的字幕 URL 受 POT 门槛（直拉 `captionTracks.baseUrl` 得空体），拦截器只有 CC 开过一次才捕得到。stage 2b2（2026-10-06）：以移动客户端身份问 InnerTube `/player`（ANDROID → ANDROID_VR → IOS，过滤 exp=xpe 门槛轨）——移动客户端返回的字幕 URL 可直接拉到真内容，且「可播放但零字幕轨」即权威无字幕判定。移动路线被拒时兜底 stage 2c 仍驱动播放器字幕模块（屏幕闪一下字幕是预期），轨道为空的判定按 videoId 负缓存。
 - **小宇宙（播客，2026-10-06）**：音频取节目 `enclosure` 直链（SPA 拦截缓存）或页面 `og:audio` 兜底，均过域名白名单；转写结果**不盖** `videoSrc`（纯音频无可 seek 目标），时间戳保持纯文本。- 无字幕判定看结构化 `noTranscript` 标志，**不是** `## 字幕` 文本标记（auto 模式的 Jina 兜底会吞文本标记——真 bug）。
 

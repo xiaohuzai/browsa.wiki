@@ -32,7 +32,7 @@ Attach a subtitle-less Bilibili / YouTube video and browsa fetches the audio in-
 
 ## Platform notes
 
-- **Bilibili**: `/x/player/wbi/v2` track list + CDN subtitle JSON fetched actively — independent of the CC toggle.
+- **Bilibili**: `/x/player/wbi/v2` track list + CDN subtitle JSON fetched actively — independent of the CC toggle. Multi-part (`?p=`) videos key the whole subtitle/summary/chapter fetch on the CURRENT page's cid (2026-10-07 fix: the old `pages[0]` pick fed P1's subtitles to P2+ attaches); creator chapters (`view_points`) ride the same player response.
 - **YouTube**: the WEB client's caption URLs are POT-gated (direct fetches of `captionTracks.baseUrl` return empty bodies) and the interceptor captures material only if CC was on at least once. Stage 2b2 (2026-10-06) asks InnerTube's `/player` as MOBILE clients (ANDROID → ANDROID_VR → IOS, exp=xpe gated tracks filtered) — those caption URLs serve real bodies to plain fetches, and an OK response with zero tracks is the authoritative no-captions verdict. Fallback stage 2c still drives the player's caption module (the brief caption flash is expected) when the mobile route is refused; a tracklist-empty verdict is negative-cached per videoId.
 - **Xiaoyuzhou (podcasts, 2026-10-06)**: audio comes from the episode's `enclosure` direct link (SPA interceptor cache) or the page's `og:audio` meta fallback, both host-whitelisted; transcripts are stored WITHOUT a `videoSrc` stamp (pure audio — no seek target), so timeline pills stay plain text.- "No subtitles" is judged from the structured `noTranscript` flag, NOT the `## 字幕` text marker (auto mode's silent Jina fallback swallows text markers — real bug).
 
