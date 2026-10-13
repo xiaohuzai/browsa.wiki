@@ -70,6 +70,34 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 
 每 CHAT 回合系统提示 = 用户 systemPrompt + 回复语言行 + `CAPABILITY_HINTS` + `CHOICE_REQUEST_HINT`；必须保持**字节稳定前缀**（逐轮关键词门控会破坏 KV prompt-cache 从 0 开始的前缀）。每个残留条目都是用真渲染 bug 换来的——没有查过 AGENTS.md 历史不许「精简」它的 why 句。渲染器漏格式的修法是**更好的提示**，不是运行时检测。
 
+## Hermes 推理管线实情（2026-09-11/12 真机验证）
+
+`/v1/chat/completions` 兼容层不在任何字段里吐 agent 的推理——gateway 从不订阅 agent 的 `reasoning_callback`（数据在 agent 内部存在，但没有接进兼容流）。因此 SUBCHAT 走 `runsApiStream`、用**专用 per-subId 会话**（`subchatHermesSessions`；绝不用主聊天的存储会话）而非兼容路径——两通道每轮成本实测相当（~9.7K input tokens；两边都是每请求新建 agent）。中止经 `subChatRunIds` 打服务端 `/v1/runs/{id}/stop`。
+
+`/v1/runs` 唯一的 reasoning 载体 `reasoning.available` 来自 `_relay_thinking(assistant_message.content)`——把该步**答案**内容剥掉标签后 ≤500 字的 replay，在 step 末尾（message.delta 流之后）发出。单步轮里它与已流式文本逐字节相同，llm-client 的 echo guard 丢弃它是**正确**的——显示它就是复读答案，勿「修」guard（ADR-0004）。agent 的实时推理 delta（`_fire_reasoning_delta`）不达任何 API 面，因为 gateway `_create_agent` 不传 `reasoning_callback`；真要暴露实时思考需要 Hermes 侧补丁（订阅 reasoning_callback → tool_progress_callback("reasoning.available", …)）+ browsa 侧把连续 reasoning.available 合并成一个 `<thinking>` run。
+
+`thinking` 选项（2026-09-11）：三条无状态流都接受 `thinking: 'inline'|'omit'`（默认 `'omit'`）——'inline' 把推理 run 包成 delta 流里**一个**内联 `<thinking>…</thinking>` 块。**只有** chat-handler 和 subchat-handler 传 `thinking:'inline'`（主聊天 + 追问卡要活折叠块）；其余消费者（attach-summarizer / mermaid-repair / selection-explain / agentic-extract）保持 omit 默认——输出必须是干净文本，勿翻默认。
+
+## 设置页供应商 UI：tab、key、图片、回复铭牌（2026-09）
+
+**Agent 卡合并 tab（2026-09-14，用户两次反馈：设置页 AI 卡片太多 / 未配置的 Hermes 永远常驻）**：agent 组渲染分段类型控件，四个 tab——Agent Bridge / OpenCode / OpenSquilla / Hermes——只显示当前 tab 的卡。**tab 是视图偏好，不是开关**：三张卡仍然完整构建（存储形状与解析层零改动），同时配置 bridge 和 opencode 两个都活着，每个桥端点照旧在侧栏下拉里展开成独立条目。agent 组默认收起（`agentGroupOpened` 为本次会话记住手动展开——点 tab 会重跑 renderProviders，不记就又被折回去）；tab 药丸带金色「已配置」圆点。**DOM/卡片顺序锁死 [bridge, opencode, hermes]**——不按 DEFAULTS 键序、不按组序；options-provider-ping.test.mjs 的顺序 lockstep pin 钉住（改序必改测试）。`localAgentTab` 解析链：显式偏好 → 恰好只配置了一个 → activeProvider **仅当它本身已配置**（全新安装的 activeProvider 是未配置的 hermes——默认落那里正是「Hermes 永远常驻」抱怨的根源）→ bridge 兜底。LLM 组同样 tab 化（2026-09-25）：每个 provider 别名一个 tab + 常驻 `＋` 新增 tab（唯一创建入口——旧的底部添加条没了）；可见 LLM 卡跟随页内存 `llmEditorTab`，**刻意不持久化**。桥 tab 文案 `Agent Bridge`——tab 是**类型**选择器、其余三个是产品名，旧版在 tab 上列 agent 名会被读成「还有三个可切换的 agent」；agent 枚举留在卡片体与侧栏下拉里。
+
+**bridgeApiKeys 铁律**：`bridgeApiKeys` 映射里只要有**任意**条目即为权威——映射里缺席的端点解析为 `''`，**绝不**回落卡级 key（回落会把 A 桥的 token 发给 B 桥）；只有完全没有该映射的配置（单 key 时代）才回落 `provider.apiKey`。渲染（映射缺失时行预填旧卡级 key）与 pingCard（逐端点鉴权）镜像同一规则。
+
+**Agent 图片（2026-10-11 上限）**：图片走 `/turns` 的 `images` 数组；共享的 `withTurnImages`/`pickTurnImages` 截选（现值 `AGENT_TURN_MAX_IMAGES=18` / 4.5M chars，first-fit——预算紧张时新粘贴的图优先于陈旧附加图存活）+ 被砍时出模型面短缺点名；留用图另挂 `[图1]…[图N]` 锚（`imageAnchorNote`，2026-09-25：新贴的图被看到了、但「结合这个图片」被解析成「第一张图」——桥/opencode 的服务端 transcript 把旧图按像素留着，指代词需要与穿插图管线同一套 [图N] 约定；**hermes/LLM 路径不加锚**——它们的历史图在请求前已退化为 `[image]`/标签）。客户端过滤器（`bridgeStream` 的 `safeImages`、opencode 的 `opencodeFileAttachments`）形状严格：一个坏 URI 就会 400 整个桥回合 / 在服务端毒死整个 opencode 回合。
+
+**回复铭牌 + 换供应商接力（2026-09-08）**：每条助手回复带 `providerLabel`/`providerKey`，由共享命名模块 `lib/provider-display.js` 的 `providerEntryLabel` 计算——「Alias · 后缀」标签的唯一来源；下拉与回复 chip **不得漂移**。铭牌盖在 `initStreamState`（跨 tab 切换经 STREAM_PEEK 存活）、DONE chunk、入库条目三处；面板渲染 `.msg-provider` chip **前置**到气泡首位（左上发件人标签惯例——最初在右下角、被读成元数据；firstElementChild 断言锁定）。会话中途切到 agent 供应商触发 `agentSwitchNeedsPrompt` 的接力卡：「带上当前对话继续」设一次性 `pendingAgentBackfill`，随下一条 CHAT 以 `msg.backfill` 传递 → `buildAgentTurn(…, {backfill:true})` 把 `buildAgentBackfill` 的纯 用户/助手 文本转写垫在前面（尾部 page-context run 之前的全部——那些条目原生随行、不重发；图变标记；尾部保留 200K 字符上限；续写/改写腿**永不** backfill）；「新建会话」走 newSession()；不选直接发送则卡片消失、按原行为继续。**Render hints（2026-09-13）**：桥分支（chat+subchat）在每会话/线程的**首**回合附加 `withAgentRenderHints` 的围栏词汇表（首回合信号 = 空 session id），让 codex/claude-code 不动桥协议就学会活渲染围栏。
+
+## agent-bridge 集成：动机、边界、历史
+
+**为什么存在**：ChatGPT Plus / Claude Pro 订阅户没有 API key——从 browsa 侧栏驱动他们本机已登录的 CLI agent，等于把订阅变成页面聊天的后端。桥是独立项目（github.com/xiaohuzai/agent-bridge，npm `@xiaohuzai/agent-bridge`，Node 18+），自身零运行时依赖；只随包以 bundled optionalDependencies 形式发两个无状态 ACP shim。agent CLI **刻意用用户自己的安装、绝不 pin**（2026-10-06 拍板）：pin 住的 CLI 会 fork 用户终端写入的 `~/.codex`/`~/.claude` 状态，把同一个工具的登录与历史劈成两份。
+
+**产品边界**：绝不把 daemon vendor 进 browsa。桥刻意保持 UI/产品无关——它自己的 AGENTS.md 禁止产品耦合——并服务所有客户端；browsa 只是它的第一个用户。browsa 只发客户端（`lib/bridge-client.js`），说中立 wire 协议 v1（权威合同：桥 `server.mjs` 的头注释）。
+
+**narration-leak 修复（2026-10-06）**：codex 在工具调用前会解说，transcript 里那些条目标 `phase:"commentary"`；桥以 SSE `note` 事件露出，`bridgeStream` 把它们路由到工具进度面（💬 行 → steps 折叠）。陷阱在于：朴素的客户端直接拼接 delta，直播的解说就混进了回复正文。`done.full` 只携带 agent 的**最终**消息、**权威高于**客户端 delta 拼接——bridge-client.test.mjs 钉住。
+
+**历史**：本方案取代 2026-09-05 删除的 NM-shim 路线（workbuddy/codex 的 Native-Messaging host manifest）——终端命令（`npm i -g` + `agent-bridge serve`）比 NM manifest 好分发，Chrome/Edge 表现一致，且能在浏览器重启后存活。browsa 侧全部 agent 管线克隆自 opencode 集成（chat-handler 分支 + 静默续写/改写二段、per-thread subchat 表、attach-summarizer 早退、`kind:'bridge'` 审批中继、清历史时抹会话）。
+
 ---
 
 > 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-07（squilla 流文本路由）。

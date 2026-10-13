@@ -40,6 +40,43 @@
 
 `lib/asr-providers.js`（元数据注册表——下拉、默认值、文档链接，接一家 UI 零改动）+ `attach-asr.js` 的 `ASR_ADAPTERS`：`{transcribeAudio, analyzeVideo, upload, poll, alive, fileCacheTtlSec, ping}`——一家供应商拥有自己的完整文件生命周期，未知 id 回退方舟（回退 ≠ 默认；provider 字段引入前的老配置按残余字段推断回 ark）。协议适配器分文件：`attach-asr-qwen.js`（百炼：omni chat + filetrans 任务 API）、方舟适配器在 `attach-asr.js`；两家共用的 SSE 流式底层与提示词契约在 `asr-shared.js`。默认值（2026-10-07）：供应商百炼，转写 `qwen-audio-3.1-asr-flash-filetrans`（专用 ASR：原生时间戳、原生说话人分离、12h/2GB、即时热词），精读 `qwen3.8-omni-flash`；设置里的「测试连接」按钮验证 key/端点/模型（百炼的探针连上传策略一起测）。纯音频的 filetrans 模型占住精读模型位时，模式卡直接不出视频选项，而不是跑到一半报错。历史在档：第一个千问适配器（2026-08-31，第三方代理）因浏览器→OSS 不稳一天即撤——2026-10-07 对着**官方**百炼端点复活并真机验证通过（fMP4 被接受、147 行字幕）；tabCapture 边播边录维持被否（暂停/跳段=静音，没播过的视频没法转写）。
 
+## YouTube 字幕获取对 POT（2026-09-29 / 2026-10-06）
+
+timedtext 只对播放器自己带的 POT 请求吐真内容：直接抓 `captionTracks.baseUrl` 拿到空 body，XHR/fetch 拦截器也只有在该页加载以来播放器至少开过一次 CC 时才截得到料——曾把「没开 CC 但有字幕轨」的视频误判成无字幕（用户报告 + 2026-09-29 修复）。`activeYouTubeFetch` 的获取阶梯，按序：
+
+1. **Stage 2b2 —— InnerTube mobile 客户端（2026-10-06，「自己会拉」的出口）**：WEB 客户端的字幕 URL 被 pot 卡死，但 MOBILE 客户端的 `/player` 响应携带的字幕轨 URL 纯 fetch 就能拉到真内容——youtube-transcript-api/yt-dlp 同款路数。客户端依序：`ANDROID` 20.10.38 → `ANDROID_VR` 1.60.19 → `IOS` 20.10.3，每次都带 `contentCheckOk:true`/`racyCheckOk:true`、全新 `{context:{client}}`（**不得**从 `INNERTUBE_CONTEXT` 展开）、`prettyPrint=false`。`innertubeCaptionTracks`+`fetchInnertubeTranscript`（youtube-content-script.js）跑在 CC 触发之前——隐形 POST，无闪动。
+2. **过滤规则**：`exp=xpe` token-gated 轨**处处过滤**（含 `fetchTranscript`——无论谁家的 cookie 都是 200+空）；`&fmt=json3` 只在 mobile URL 上剥了再接（「fmt 破坏签名」说的是 WEB pot URL）。
+3. **Stage 2c —— 播放器自己的字幕模块**（`triggerCaptionTranscript`）：缓存 + perf-buffer + 2b2 全 miss 时才走——驱动 `loadModule('captions')` + `setOption('captions','track', …)`（与 `fetchTranscript` 同一条 en-manual→en→non-asr→first 偏好），让授权请求流过拦截器，然后恢复用户的 CC 状态。屏幕上短暂的字幕闪动不可避免——它就是授权抓取本体（用户已接受）。
+4. **负缓存**：对**当前视频**初始化的播放器（`getVideoData().video_id` 匹配）做出 tracklist-empty 判定后，按 videoId 写 `window.__browsaCaptionTriggerEmpty`，无字幕视频就此跳过 ~5s 轮询；未初始化的播放器不毒缓存。mobile `/player` 正常返回但零字幕轨**就是**权威无字幕判定，直接写同一缓存、跳过 2c。
+
+Bilibili 全不需要这套——`/x/player/wbi/v2` 轨道列表 + CDN 字幕 JSON 都是主动拉取，与 CC 开关无关。
+
+## 小宇宙播客 ASR（2026-10-06）
+
+`ctx.mode === 'xiaoyuzhou'`（来自 `synthesizeXiaoyuzhouResult`，恒置 `noTranscript:true`——节目从来没有文字稿）加入后台的 ASR 交接（`isVideoPlatform`；变量名早于播客）→ `buildAsrPendingCtx` 第三分支：**无 executeScript 探针**。音频取拦截器缓存的节目 `mediaUrl`（enclosure），回退到 SW 抓节目页的 `og:audio` meta；两条路都必须过 `isXiaoyuzhouMediaUrl` 白名单（https + `xiaoyuzhoufm.com`/`*.aliyuncs.com`——enclosure/og:audio 是页面可控字段，所以必须白名单）。双向都失败 → 返回 null → 纯附加 + `noTranscriptHint`（ASR 开着但 ctx 构造返回 null 时也提示——此前是静默降级）。面板侧各平台怪癖：无 DNR 规则、无 fetch 级 Referer（OSS 公共读）、无 403 自愈（静态 URL 不重签名）；`videoAssetId` = `xy-<eid>`（**绝不能空串**——它是方舟文件缓存键，空串=所有节目共用一个缓存槽）；无模式选择卡（纯音频）；ATTACH_ASR_CONFIRM **不盖 `videoSrc`**（纯音频没有 seek 目标；时间戳胶囊/抽屉会点进死 `?t=`）。
+
+## qwen 适配器全貌（2026-10-06/07 —— wire 事实、裁决、否决清单）
+
+百炼是**官方**的第二家 ASR 供应商（08-31/09-30 的非官方代理 qianwenai.com 死心——用户拿官方文档重启，这次落地）。长音频唯一可行输入路：`GET /api/v1/uploads?action=getPolicy&model=M` → OSS multipart（字段序固定、`file` 最后、成功 = 空 200）→ 携 `oss://<key>` + 头 `X-DashScope-OssResourceResolve: enable` 调用。base64 内联上限 <10MB（≈5 分钟 16kHz WAV）；公网 URL 在签名 CDN 媒体上 403——与方舟 URL 直传之死同根。chat 形状是 `input_audio:{data:<url>, format:'wav'}` 与 `video_url:{url}`（不是 Responses API 的 `audio_url`）；音频/视频 part 只进 user message（提示词纪律留在 system message）。`oss://` 文件**绑定上传时报的 model** 且 48 小时死——所以 `arkFileCacheKey` 对非 ark 供应商追加 `|provider:model`（ark 键逐字节不变，存量 30 天缓存安然），且两条管线按**调用 model** 作用域化缓存的查与存（精读用 `videoModel || model`——videoModel 不同则各自缓存的音频对方用不了）。omni chat 路径的时间戳仍是提示词产出；共享提示词 builder 从 ark `transcribeAudio` 逐字节抽出，两家共用一份转写契约。
+
+常备探测项：getPolicy 对 omni 模型的接受度；compatible-mode 是否钳 `max_tokens: 65536`（qwen 的 ping **故意发生产值**，让钳制/400 在设置测试按钮现形而非转写中途）；以及 08-31 的实测数据——OSS 桶 host 曾在 API host 可达时对用户网络 connection-reset；复发则 qwen 全路径被它劫持，兜底是 ark。控制台发的 WORKSPACE 级端点（`https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/...`）由 ping 第一跳自答（`上传策略 HTTP …` 前缀的失败 = 该 host 不支持上传 API）。
+
+**已采纳的质量杠杆**（官方提示词/参数页）：精读提示词加 docs 自带的「画面：」反幻觉规则（SCREEN TEXT INTEGRITY——只转写可辨识的文字，猜不可辨识内容不如少一条可确认性低的细节）；转写指示加「绝不翻译、绝不修改说话人措辞」；omni chat 转写路径发 `reasoning_effort: 'none'`——qwen3.8/3.5-omni **默认 xhigh**，纯感知任务纯烧思考 token——**只发** `/^qwen3\.[85]-omni/`，**不发精读路径**（验证过的精读质量可能正骑在默认推理上）。评估后**否决**：`use_multichannel`（源是单声道）、fps 拉到 15（token 爆炸；2fps 已验证）、`vl_high_resolution_images`（仅图像）、长媒体分段（架构级；覆盖守卫已能抓）。⚠ **lockstep 教训在此复证**：prompt-builder 字符串链漏一个 `+` 被 ASI 截断（其后内容静默消失），提示词纪律测试一轮即抓——**改 prompt-builder 必跑 lib-attach-asr + lib-asr-qwen**。
+
+**filetrans 异步任务族（2026-10-07）**：百炼专用 ASR 模型（`*-filetrans`、`fun-asr*`、`paraformer*`；推荐 `qwen-audio-3.1-asr-flash-filetrans`）走录音文件转写异步任务 API 而非 chat：提交（`X-DashScope-Async: enable` + oss resolve 头；RESTful 直接收 `oss://` 临时 URL）→ 轮询任务至 SUCCEEDED → 拉 24 小时免鉴权的签名 `transcription_url` → `filetransResultToLines` 把句子树**确定性**映射成 `[mm:ss] [说话人N] text`——原生毫秒时间戳 + 原生说话人分离，对这些模型取代提示词时间戳；90%/空洞守卫原样消费转换后的文本。提交体**按族分形状**（Qwen-Audio-3.x/fun-asr/paraformer 走 `input.file_urls[]`；`qwen3-asr-flash-filetrans` 走 `input.file_url`、结果嵌在 `output_result.output.result`——提取三种形状都试）。参数保持文档最小集（`diarization_enabled: true`、非 auto 才发 `language_hints`）；失败**响亮**（提交失败 = 模型 id/文件引用配错——无静默兜底）。纯音频模型做不了视频精读：模式卡扣下视频选项、`qwenAnalyzeVideo` 掷指路错误兜底、ping 跳过 chat 跳。**内联热词**（同日，improve-asr-accuracy 文档页）：可选热词字段 → `parseAsrHotwords`（去重 + 剔除违反文档约束的词——非 ASCII ≤15 字、纯 ASCII ≤7 个空格片段——不让一个超长词把整单 400）→ filetrans `parameters.vocabulary` `{term: 4}`；仅 filetrans 路径发送。该页评估后**不采纳**：预编译 vocabulary_id 清单、上下文增强 `input.messages`（仅同步多模态生成端点）、采样率变更。
+
+**默认值翻转为百炼（2026-10-07，用户拍板）+ 必须永存的遗留兼容守卫**：默认 provider `qwen`，且 qwen 拆 `defaultModel`（转写：filetrans）/ `defaultVideoModel`（精读：`qwen3.8-omni-flash`）——新用户开箱即得预期配置。守卫：`provider` 字段出现之前的配置只有 ark 的 baseUrl/model 残迹、无 provider——`attach-asr-pending.js` 在 ASR_DEFAULTS 合并**取胜之前**按残迹字段推断 provider（baseUrl 含 `volces.com` 或 model 含 `doubao` → 'ark'），`asrAdapterFor(未知|缺失)` 也仍回退 ark（**回退 ≠ 默认**）——默认翻转绝不悄悄把 ark 时代用户指向 dashscope。
+
+**原始字节音频上传（2026-10-07，真机报告「上传太慢」）**：16kHz 单声道 WAV 是源流字节的 ~4×（802 秒音频：6.58MB m4s → 25.65MB WAV）——慢的是上传不是本地转码。WAV 的真实职责有二：(a) ark 兼容（按内容分类的预处理把 fMP4 纯音频误判成视频——对 ark 仍是强制）、(b) 上传前截断核对（解码时长 ≥ 视频的 90%）。**规则：「跳过转码」被否——解码就是核对本身；可跳的只有编码+上传。** 所以 `transcodeAudioBlob` 照跑，上传改为适配器声明式（qwen `audioUploadFormat: 'original'` 发原始 fMP4；ark 无此字段 = 'wav'），`audioUploadArtifact` 按供应商选 blob+文件名。上传日志带 `| Ns (X.XMB/s)`，让「上传慢」的抱怨可自诊断。
+
+## 方舟文件缓存与关键帧校准（2026-08-29/30）
+
+上传带 `expire_at` = now+30d（方舟上限；默认原本 7d）与语义化文件名；成功的 file id 缓存在 `browsaArkFileCache`（键 `baseUrl|apiKey指纹|assetId`），30 天内重附加同一视频直接跳过上传（逐文件存活探针；404/时长不符/过期一律 fail-open 走全路径）。音频模式命中连下载+转码+上传一起跳；视频模式仍要下 blob——关键帧截图需要它。缓存写入按文件合并——只存视频时保住音频字段与它们**原始的** `expireAt`：绝不刷新复用 id 的过期时间，文件死于上传+30 天，刷新没有意义。
+
+**关键帧提示词校准了两轮**（2026-08-30）：固定 6 张显得机械；不设上限产出了 37 张——包括片头卡、表情包、致谢卡、同一张便签两次。落定的契约：提示词只说「截取论证所依赖的画面」，配软密度提示（15–20 分钟 ≈ 6–10 张）与显式不截清单（片头/转场/片尾卡、装饰性卡通、重复画面）；唯一硬上限是客户端 `SAFETY_KEYFRAME_CAP=24`——病态输出保险丝，**不是**质量旋钮。`parseKeyframeMarkers` 返回幸存者的原始 `line`，面板只重编号幸存者（曾因全量重编号产出 `[图25]`+ 这种背后没有真图的锚）。`manifest.json` 因此加 `unlimitedStorage`：未封顶的 keyframe/页面图 dataURL 在首轮压缩前活在历史条目里，默认 10MB 配额曾经真的会被摸到。
+
+**格式回归（同一视频第二跑）**：模型丢了 `[mm:ss]` 纪律、吐出原生 ASR 的裸秒时间戳（`[0.0]`、`[624.0]`），每行 2–3 秒碎句——而说话人/广告/图形规则全都正常。分层修复：`normalizeAsrTimestamps` 转换行首裸秒（截位小数、>12h 拒收），抽屉和时间戳链化照常工作；`transcriptEndSec` **独立**识别行首裸秒、且要小数精度——**别喂它归一化后的行**，mm:ss 截位把 4.6 秒的末戳变成了 4 秒、误触发 90% 覆盖守卫；两份提示词都禁裸秒、强制行粒度 = 一个完整句（5–20 秒语料），而不是 ASR 每换一口气一行。
+
 ---
 
 > 源头：AGENTS.md「Video ASR subtitles (multi-provider)」节；attach-asr.js / attach-asr-qwen.js / asr-shared.js 头注释。同步于 2026-10-07（百炼适配器落地：omni chat + filetrans 任务 API、热词、原始字节直传、默认供应商翻转）。

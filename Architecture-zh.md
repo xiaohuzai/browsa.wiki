@@ -38,6 +38,10 @@ background.js（service worker，单一消息路由器）
 
 切走会话**不再取消**进行中的回合。核心路由规则一句话：**面板正看着这条流时回合写入 LIVE history（`bg === false`）；一旦后台化就写入 origin 会话快照**。`persistTurnEntry` 是唯一写入者；`REASSIGN_STREAM_SESSION`（切走自动保存时）与 `STREAM_PEEK`（切回重挂）是仅有的两个改 `bg` 的消息。中止带流文本的回合按 `{ interrupted: true }` 收尸进 origin（Esc/空闲超时/断网），显式清空历史才 `salvage:false`。
 
+## SW 死亡收尸：durable 在途回合记录（2026-10-13）
+
+保活闹钟（30s 周期 vs Chrome 30s 空闲击杀）只是尽力而为——SW 仍可能在流式中途被杀（内存压力、扩展重载），而它一死所有 Map 陪葬：不落库、无错误，重开面板的 `STREAM_PEEK` 只会说不在流式中。真实事故（2026-10-13 OpenSquilla 回合整轮蒸发）催生了 durable 镜像：`initStreamState` 在 `chrome.storage.session` 种一条记录（索引键 `browsa.inflightTurns` + 每 tab `browsa.inflightTurn.<tabId>`），delta 防抖落盘（1s，acc 尾部截断 512KB），一切终止路径删除记录。下一次 SW 醒来时 `salvageDurableTurns()`（模块加载时踢一脚、按生命周期 memoize；`STREAM_PEEK` 在回答「不在流式中」之前 await 同一个 promise）把已流出文本按同一套 origin/bg 路由补成 `{ interrupted: true }` 条目（`persistTurnEntry` 的 `fromDurable`——不传的话后台流的收尸会漏进 live history），peek 以**每 tab 读一次**的 `recovered: true` 回答，面板据此重渲一次。面板已关时到来的真实（非中止）错误会盖 ERROR tombstone 并清 streamState——此前状态会变僵尸，重开面板 resume 一条已死的流转到永远。收尸保持非空才收（首个 delta 前死亡无可收——用户轮本就已在历史里）。
+
 ## MV3 service worker 的坑（写 SW 侧代码前必读）
 
 - SW 空闲 ~30s 睡眠。**模块级 Map 每次重启清零**——持久状态不许放 Map。
@@ -64,6 +68,72 @@ background.js（service worker，单一消息路由器）
 | `lib/sidepanel/*` | UI 侧 26 个模块（渲染管线、会话抽屉、追问卡、时间线……见渲染管线页） |
 | `lib/content-scripts/*` | MAIN world 站点拦截器 + ISOLATED 划词条；站点知识库 `SITES.md` |
 | `lib/page-extractor.js` 等 | 附加抽取层（reader/dom/full/auto 级联 + 站点 fast-path + PDF/Office/ASR 交接） |
+
+## 2026-10-11 站点字节图事故（接线审计方法）
+
+用户报告：「小红书图文笔记只有文字」。MAIN-world 抓取端自 v0.20 起就在收集笔记/推文/图集字节，但**发送端是死的**：`buildMessages` 的 v0.20 `pageContext`/`withImage` 视觉分支在 v0.21.0 把请求组装搬进历史重建后失去了全部调用方（所有调用点都传 `pageContext: null`），参数在本批修复中物理删除——从那以后抓到的字节在入库时就被静默丢弃。PR #223 重建的是**抽取**侧（XHR 快路径 + EdgeEver 场景排序），从没接过发送侧，而 README 已经宣称「小红书笔记连配图一起附加」。
+
+修复搭在附加入口上：`ctx.imageBase64List` 在 ATTACH_PAGE 尾部经 `siteImageBytes` + `interleaveImageParts` 转成条目的多模态内容——`[text, ...image_url]` 无锚形状（合成文本只带计数行，无 `[图N]` 锚）。同日闭掉的另外三个洞：`synthesizeTwitterResult`/`synthesizeRedditResult` 数了配图行却没把字节带在返回值上（现 `extra.imageBase64List`）；XHS XHR 快路径不带 `meta`/`mode` 返回，`buildPageContextText` 在入库时撞 `meta.url` 硬错——每个命中拦截器的 XHS 附加都是硬错误，用户一直被更慢的 INITIAL_STATE 轮询路径悄悄兜底（快路径现从共享 result shell 盖 `fromXhr.meta`/`fromXhr.mode`）；以及后续真机实测（15 图笔记 → browsa 只描述 5 张）暴露了**抓取侧**的上限——上限全部改预算制（候选 ≤18 = XHS 单笔记平台上限；`SITE_IMAGES_BUDGET_CHARS` 4.5M；SW 侧纯函数 `capFetchedImages` 是权威），MAIN-world 抓取器在首个预算溢出处停手。Agent turn 同步上调（`AGENT_TURN_MAX_IMAGES` 8→18、预算 3M→4.5M），按 agent-bridge 0.8.0 的 16MB body 定尺寸——**顺序要紧：先松桥（npm 0.8.0），再松 browsa**；旧桥在运行时由 `bridgeStream` 的一次性 400 重试兜底（前 8 张 + 模型面短缺点名），不靠文档。下游 squilla 网关维持自己的合同（≤10 张/≤5MB、仅 data: URL；被砍张数出模型面点名，不静默）；文章配图（`lib/page-images.js`）与站点字节图共用同一组常量——同一个入口形状上两套上限没有道理。
+
+同日全库同类事故审计（用户：「别的功能会不会也这样改坏」）：(1) 消息通道图——SW+面板+内容脚本的每个 `type:` 字面量对全部接收方：干净，无死通道（`NAV_HELLO_ACK` 是面板不读的 fire-and-forget ack，无害）；(2) ctx 字段图——一处实弹（选区 markdown 曾写零消费者的 `ctx.selectedFormat`；改 `ctx.format`，pin 在 `test/attach-selection-markdown.test.mjs`），另三个只写不读的元数据字段无害留任；(3) `GET_XHS_NOTE` 自 2026-10-01 起无生产发送者，但删除尝试后**回滚**——它是 background-handler.test.mjs 安全 pin 的测试缝（tabId 源自 `sender.tab.id`，绝不用客户端传的 `msg.tabId`），代码内注释已写明该角色。RESIDUAL（未真机验证）：xhscdn 的页内 `fetch(url, {mode:'cors'})` 假定 CDN 发 ACAO；若 CORS 收紧，下一杠杆是 SW 侧 fetch（host_permissions 绕 CORS）+ `media-headers.js` DNR 配方；诊断看 SW console 的 `N site images` 计数与页面 console 的 `browsa[xhs]: fetched N/M`。
+
+方法教训（用户明令的接线测试地板，2026-10-11）：**任何跨层数据搬运的重构之后，重跑形状 lockstep 接线测试，别只跑单元套件**——存储半由 `test/attach-site-images.test.mjs` 过真 `handle()` 钉住，线上半由 `chat-rebuild-channels` 的「Channel 0」钉住（存储形状的条目必须在每条协议上露出像素），字节随行由 `site-synthesizers.test.mjs` 钉住；两半在文档化的入口形状会合，任何一侧漂移都会变红。
+
+## 延迟入库附加家族（2026-09-20 重构批）
+
+五个延迟入库 case（`ATTACH_SCREENSHOT_CONFIRM` / `ATTACH_PDF_CONFIRM` / `ATTACH_OFFICE_CONFIRM` / `ATTACH_ASR_CONFIRM` / `ASR_FRESH_URLS`）原样搬进 `lib/handlers/attach-confirm-handler.js`（`handleAttachConfirm` + `ATTACH_CONFIRM_TYPES`；`handle()` 用一次 `has()` 路由）。它们是一个家族——各自收尾一个面板发起的延迟附加管线并落库——存储配方（attachId 盖章 / 条目组装 / 追加 / boundUnseenImageBytes / 摘要踢一脚）单点在 `lib/handlers/attach-store.js` 的 `storeAttachment()`。行为 pin（同一批 confirm 测试）：screenshot 传 `summarize:false`；ASR 传 `summarizeText`（预提示字幕稿，防 VIDEO_NOTE_HINT 顶翻阈值边界）；office ext 缺省时 header 不带格式注。五份内联模式能力表 + 延迟派发键合为一张表 `lib/attach-modes.js`（`ATTACH_MODE_CAPS` + `DEFERRED_HANDOFFS`），ATTACH_PAGE 与 attach-orchestrator 共读；asr-pending **刻意不是表行**（它的 handoff 是行为性的，需要 `all.asr` 设置）。`lib/constants.js` 持有共享的 `VIDEO_NOTE_HINT`/`PAGE_CONTEXT_PREFIX`。
+
+## PDF 图形抽取（视觉附加，2026-09）——两个调试故事
+
+wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图与矢量图会被静默丢掉。opt-in 的 `opts.extractFigures` 路径（`extractPdfFigures`）检测含图页、**裁剪真实图区**（非整页渲染）、配对 caption，产出 `figureImages` `[{url, caption, page}]`。检测（`classifyPageOps` 纯函数，每页一次 `getOperatorList()`，检测期不渲染）：有任一栅格图像 op，或矢量 op ≥ 40 且文字 op < 40（图表签名），即含图页。唯一漏网——高文字矢量页（vec≥40 且 text≥40，matplotlib 图的轴标签把文字顶过阈值）——只对这类歧义页用 `getTextContent()` 查 `Figure N` caption 定夺（控制成本；无 caption 的高文字矢量页——表格、划线伪代码框——被正确排除，朴素的 vecOps-only 门会误收它们、让它们在预算内挤掉真图）。
+
+**选图按文档序（页升序），不按密度**——早期 signal-desc 设计的真 bug：signal（图像 op ×3 + 矢量 op）让矢量图（50–200）压过栅格图（3–6），紧预算下栅格图全灭。阅读序选择对各类图更公平；砍谁由预算决定（可预期地砍后章的图）。预算：`FIGURE_MAX_IMAGES=30`（每张图是每轮重发的 ~1K token 图像）、扫描 ≤ `FIGURE_MAX_SCAN_PAGES=200` 页、每页 ≤ `FIGURE_MAX_PER_PAGE=2` 张；`Array.sort` 在 Chrome 114+ 稳定，选择序=输出序。
+
+**故事一——飞出页外 25 倍的 bbox（一个根因，三个「独立」bug）**：`extractFigureBboxes` 沿算子清单维护图形态 CTM 栈；首版做了**前乘**（`args × CTM`，PDF 教科书约定）。canvas/pdf.js 算子语义是**后乘**（`CTM' = CTM × args`）：前乘把 scale 复合进了 translate，所有 bbox 飞出页外 ~25 倍，每张图都退化成整页兜底渲染。表象——重复的相同缩略图、「Figure 1.1」没被检出、图渲染成整页——看着像三个 bug，全是这一个根因。修法：`multiplyMatrix(stack[last], args)`（标准积、列向量约定），用真实算子清单端到端验证（book.pdf 第 13/15/22/51 页；bbox 落回页内 10–15% 处、走裁剪路径）。追踪的 bbox 在 default user space（左下原点、旋转前——pdf.js **不**把 MediaBox/CropBox/`/Rotate` 烘进算子清单；视口在渲染时另行应用）——与 `getTextContent()` 条目位置**同一空间**，所以 bbox 与 caption 可直接配对、无需视口换算。`dedupeBoxesByName`（在 merge 与页配额**之前**）按 XObject objId（`paintImageXObject` 的 `args[0]`）丢弃同图重复——两次绘制同一张图（重复的 logo/水印、被引用两次的图），保留面积最大的落位；mask/inline 变体无名字、不动；末尾再过一道按字节的 content 级去重（同像素不同 objId；`toDataURL` 确定性）。`mergeBoxes` 把子图 a/b/c 的分离落位合并成一次裁剪（不动点循环）。
+
+**故事二——那行没配上对的 caption**：`findCaptions` 给每张图配最近的匹配 `^(figure|fig\.?|table|图|表)\s*\d+` 的文字 run。首版度量是点到**中心**的距离——但 caption 左对齐在页边/图左缘，不在图正下方；book.pdf 第 15 页的「Figure 1.1」在图左缘下方 19u 处，到中心测得 119u，被拒——整条 caption 锚定桥无声失效。修后度量是点到**矩形**（最近边）距离，`maxDist` = 15% 页高封顶。
+
+渲染：每页只渲一次 `FIGURE_RENDER_WIDTH=1000px`（scale 上限 2×、白底填充——PDF 没有背景，透明页在 JPEG 里会黑底黑线）；bbox <2% 页面积跳过（装饰件），≥60% 或裁剪退化（<20px——错误的 bbox）转整页兜底；每张图长边压到 `FIGURE_MAX_LONG_EDGE=1568px`（视觉 token 成本随分辨率走，且图从历史每轮重发——上限跨会话复利）。每次调用换新字节缓冲——pdf.js 会 detach 传入的缓冲。
+
+**存储形状与 ATTACH_SCREENSHOT_CONFIRM 完全同构**：`## Figures` 小节按序列 caption 进 `finalText`；条目 `content` 变 `[{type:'text'}, …{type:'image_url'}]`，图像块顺序=图节顺序（caption↔图配对保住）；空/缺图保持纯字符串形状、历史保持均匀。Hermes 经 `buildRunsConversationHistory` 转 `input_image` 拿到图；非视觉后端无视之。`maybeSummarizeAttachment` 的重写保留既有 `image_url` 块（`[{text: 压缩体}, …原块]`）——若摘要把 caption 压掉，条目退化为「压缩正文 + 按序无标签图」，仍不劣于纯文本 PDF。
+
+**已知边界（刻意的中道路线）**：caption 锚定在**没有页边界**的前提下给出图↔文对应——wasm `processPdf()` 返回**一整块**无页边界的 markdown（`\n\n` 与段落换行不可区分；用 2 页 fixture 探针实证），逐页抽取（`processPdf(bytes, {pages:[i]})`）每次重解析整个 PDF（实测 ~10× 单次——不可扩展）；pdf.js 逐页文本便宜、能给真标记+真穿插，但牺牲 wasm 的表格/标题质量。无编号 caption 的图退化为页码锚；多栏阅读序不重建（单栏 y 序，与 v1 一致）。
+
+测试：`test/lib-pdf-extractor-figures.test.mjs`（合成 fn/text 数组上的纯函数矩阵；save/restore 用例能区分前乘/后乘约定，回退即红）+ `attach-pdf-confirm`（存储形状、裸字符串归一、图过摘要存活）；真实渲染路径需要浏览器（注入 `opts._extractFigures` 测试缝）。⚠ `FIGURE_TIMEOUT_MS=90_000` 的定时器必须在 `finally` 里清——悬着的 90s 定时器会挂住 Node 测试跑者。
+
+## 追问卡（detail thread）：对齐面与边界
+
+选区追问卡完全自包含（import 时自挂 `mouseup`/`scroll` 监听），但**刻意只在 builder/stream/chrome 层复用主聊天机制**。渲染走主聊天的 `makeStreamRenderer`（2026-09-11，替换私有累积循环）：推理模型的 thinking 本就随 delta 流到达（llm-client 对每种 apiStyle 都内联 `<thinking>…</thinking>`），此前缺的只是 UI——由此卡还白得 paced reveal 与中途干净拆除的 `.destroy()`。
+
+**停止键**：流中 send 键换 ■（与主输入同款换形/脉冲）；点击发 `SUBCHAT_ABORT` 且**保留卡片**——有部分文本就地收尾（`subMessages` 保持 user/assistant 交替、线程可继续），零文本则删空气泡并弹回未答的用户轮（fail() 语义）。此前唯一的中止路径是关卡（整线程丢弃）。
+
+**回复铭牌**：`SUBCHAT_DONE` 带 `providerLabel`/`providerKey`，用与 CHAT 完全相同的 `providerEntryLabel` + `resolveReplyModelOrEndpoint` 对（后缀映射单点在 provider-resolver.js）。`subchat-handler` **禁止按 `isHermes` 分支**——`test/subchat.test.mjs` 禁该 token，且正则锁死 `pushSubChatChunk(… SUBCHAT_DONE …)` 源码行（改行必同步改正则）。chip 前置为气泡第一个子元素，与主聊天同一惯例。
+
+**滚动解耦**：`.detail-thread-messages` 设 `overscroll-behavior: contain`——卡是 `#messages` 里的嵌套滚动器，不加这条两边滚动器边界会互相链滚（用户报告的「滚动耦合」：读长卡把主会话拽走；卡也会吞掉本该滚主区的滚轮）。
+
+**Agent 过程面（2026-09-11/12/13）**：subchat-handler 三个 agent 分支（Hermes runs / opencode / bridge）都推 `SUBCHAT_TOOL_PROGRESS` / `SUBCHAT_APPROVAL` / `SUBCHAT_CLARIFY`；卡内渲染与主面板同款的 pre-bubble 进度行与审批/澄清卡，按 `data-sub-id`（而非 tabId）pin（全部收敛进 `turn-chrome.js` + `tool-tier.js`，无卡内副本）。回复经 SUBCHAT 键孪生消息 `SUBCHAT_APPROVAL_RESPOND`/`SUBCHAT_CLARIFY_RESPOND` 中继；pending 条目存 subchat-handler 自己的 subId Map。finalize/stop/fail 跑 `clearTurnChrome(el)`。「思考中… Ns」等待指示器从发送跑到首个事件（agent 供应商每请求新建 agent，此前整个 prefill+推理窗口卡面全静默）。回合收尾对齐：TOOL_PROGRESS 文本累积、DONE 折成同一款 `<details class="tool-history">`（中止丢弃、仅 DONE 折叠）；`SUBCHAT_DONE.usage` 同时吃 OpenAI 与 Hermes runs 两套字段，渲染同款 token chip（t/s + 时长）。
+
+**↑/↓ 召回自有 scope（2026-09-21 用户拍板；ADR-0006）**：卡输入有自己的召回清单（`createInputHistory({storageKey:'subchatInputHistory'})`，模块级、所有卡共享——每张卡各一份空清单会让 ↑ 毫无用处），与主 composer **刻意分离**：卡内 ↑ 只召回追问，绝不召回主聊天发送。`send()` 先 `pushInputHistory(q)` 再 `resetHistoryNav(input)` **然后才清空**——顺序有讲究：reset 会把 pre-nav 草稿写回输入框，反序会把已清空的输入又填上。无草稿持久化（这张召回表是卡片特性唯一的 chrome.storage 写；会话内容仍不落盘）。
+
+**图片（2026-09-25）**：粘贴图走共享的 `lib/sidepanel/image-drop.js` 摄取管线，随 SUBCHAT 的 `images` 字段；subchat-handler 按供应商转发——LLM 走同一批 message-builder 构造器（各方言的多模态形状；纯文本输出逐字节不变）、opencode/bridge 直接收 `images`、**squilla 刻意丢弃**（网关合同把粘贴图留在 browsa 侧，与主聊天的 squilla 分支一致）。
+
+**刻意不与 CHAT 合并的**：无 `appendToHistory`、per-subId agent 会话、上下文只限引用+问题（不带全量历史）——隔离是追问的产品承诺，不是技术债；复用只发生在 builder/stream/chrome 层。
+
+**jsdom 测试坑**：结束一回合而不发 DONE/点停止/关卡，会泄漏回合端口的 20s `SW_PING` setInterval、挂死 `node --test`——每个 detail-thread 测试都必须拆掉回合（发 DONE、点 ■ 或关卡）。
+
+**引用公式的提取与渲染（2026-09-26，用户报告）**：选区文本抓取从 `sel.toString()` 换成 math-copy.js 的 `selectionTextWithMath(sel)`——公式（含只盖到一部分、在公式内部起止的拖拽）吸附为整体并序列化成 LaTeX；`sel.toString()` 对公式拿到的是 MathML 逐记号换行的碎片，而这堆碎片**既是引用块的显示源、也是 SUBCHAT 的模型上下文**。没碰到公式时逐字等于 `toString()`。引用块挂载后跑 render.js 的 `renderMathInPlainText(quoteEl)`——刻意不走 renderSafe（全量 Markdown 会把引用里的普通文本再解释一遍）；delimiters 只认自家提取产物、落单 `$` 不动（成对字面 `$` 的假阳性理论存在，接受）。内核 `mathifiedSelectionFragment` 与复制路径共享，且对 range 的**克隆**做 expand——旧复制路径直接 expand 活动选区，复制半个公式会让用户的可见选区跳变。
+
+## 抽取前清理：两次把门焊死的事故
+
+`preExtractCleanup`（概念审自 firecrawl 的页内 actions 系统——其实现整个活在远端 Playwright 服务里，browsa 从零重写）是主抽取前注入的 async MAIN-world 函数，3.5 秒硬预算、四个步骤：(1) 关 cookie/同意横幅；(2) 展开折叠的「阅读全文」；(3) 滚到底等懒加载内容；(4) 还原虚拟化信息流条目。一切失败模式都 fail-open 回既有抽取行为——绝不制造新的卡死态。
+
+**事故一——hfviewer.com（2026-09-16，「Frame with ID 0 was removed」）**：该站的品牌链接是 `<a id="brand" aria-expanded="false" href="/">`——站在任何 nav/header 之外（`inChrome` 排除漏掉它）、又不含危险词，于是步骤 2 点了它、附加进行到一半整个 tab 跳回首页。真机逐一验证（Playwright + 真实扩展、每次只点一个候选）：七个候选里只有它会导航，加了守卫后同一次附加正常拿回文章。修法：**`safeClick` 拒绝一切可导航的锚**——带非 `#`/`javascript:` 的 `href` 的 `<a>` 永不点击（与 `interactiveSnapshot` 对自家控件用的同一谓词）。`safeClick` 是两个步骤共用的唯一卡点，所以步骤 1 的接受按钮扫描同享这道防护。
+
+**事故二——labuladong.online（2026-09-16 同日，把三门全部加固）**：页面带着 78 个 `[aria-expanded=false]` 候选——76 个在 header/nav 里（被跳过），chrome 区外唯一带字的那个是侧栏「清除阅读历史」按钮（当时 `<aside>` 不在 `inChrome` 里），点击弹出破坏性确认框，Readability 把确认框当正文打了分（32 字符），自动级联塌缩成 12.4 万字符的全文墙。加的守卫：`inChrome` 对齐 `isChromeNoise`（补 `aside`、`[role="complementary"]`、`[role="search"]`）；`DANGER_WORDS` 增破坏性动词 清除/清空/重置/注销/退出登录/格式化 + 带词边界的英文（`\bclear\b`、`\breset\b`、`\berase\b`、`\bwipe\b`、`\bformat\b`、log out/sign out——词边界保证仅含「clear」字样的标签不被误伤）；每次展开点击后 `dismissOpenDialogs()` 关掉可见的 `dialog[open]`/`[role=dialog]`/`[role=alertdialog]`——优先点显式标着取消的控件（锚定的安全词表，绝不裸 confirm/ok），否则编程关闭 + 合成 Escape——并且**弹过框立即停止**本轮、`return actions` 前再重复扫一次；弹框的那次点击回滚 `expandedCount`，`dialogsDismissed` 遥测键仅在非零时出现（与 `feedItemsRestored` 同惯例）。零增量兜底自身抓不到弹框：React 应用把 dialog 文本预渲染藏在 DOM 里，弹框时 `textContent` 根本不变。已知边界留档：该站在内层 `overflow-y-auto h-screen` 容器里懒渲染正文、`window.scrollTo` 永远够不着——reader 只能拿到附加时已渲染的部分（飞书快路径同类问题；内层滚动器扫描是 future work，绝不静默重试）。
+
+**滚动抑制必须用 `opacity`，绝不用 `visibility`**（同一站点）：滚动阶段自 2026-09-14 起信号门控（用户报告「附加时看页面自己动很瘆人」——没有懒加载/虚拟化信号的页面一像素不滚），需要滚时文档被短暂抑制绘制。最初的抑制用 `visibility`——它是**可继承**属性，会翻转全页每个元素的计算样式，而滚动显现类网站恰恰编排这个属性：竞态让文章子树在滚动后卡在计算值 `visibility:hidden`，用户页面白屏、`extractInPageWorld` 的 hidden-mark 也被弄瞎（它随后「正确地」把文章判为隐藏、杀掉 reader 模式）。`<html>` 上的 `opacity:0` 让整棵子树不绘制而不碰任何后代计算样式；`finally` 恢复 + 8 秒 page-world `setTimeout` 保险；`scrollY` 必还原；页面持续增长时最多 `MAX_ROUNDS=3` 轮。
+
+事务性裁决：该流程**无条件运行、无用户设置**（`autoCleanBeforeExtract` 开关曾短暂存在，用户明令删除——硬编码默认行为，不加没人要的开关）；只在 `runGenericExtraction` 内运行（YouTube/Bilibili/XHS 站点快路径与 PDF/截图/选区都在 `extractActiveTab` 提前返回、到不了这里）；`loadSiblingFn` 的函数提取正则必须容 `async function` 声明——原来的 `function NAME(…)` 模式漏了关键字，会把 `preExtractCleanup` 带 await 的函数体在测试运行时搞成 SyntaxError（`(?:async\s+)?function`——向后兼容，惠及未来一切 async MAIN-world 注入）。
 
 ---
 
