@@ -80,3 +80,6 @@ Uploads carry `expire_at` = now+30d (Ark's max; default was 7d) and semantic fil
 ---
 
 > Source of truth: AGENTS.md "Video ASR subtitles (multi-provider)"; the attach-asr.js / attach-asr-qwen.js / asr-shared.js header comments. Synced 2026-10-07 (Bailian adapter live: omni chat + filetrans task API, hotwords, original-byte upload, default-provider flip).
+
+>
+> Related: [Providers and Agents](Providers-and-Agents) · [Security Model](Security-Model) · [Architecture](Architecture)

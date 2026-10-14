@@ -54,3 +54,6 @@ No auto-commit/packaging (wait for explicit instruction) · no full test run bef
 ---
 
 > Source of truth: AGENTS.md "Testing" / "Refactoring principles" sections; the packaging/commit discipline notes; the docs-sync convention. Synced 2026-10-01.
+
+>
+> Related: [Design Decisions](Design-Decisions) · [Home](Home)

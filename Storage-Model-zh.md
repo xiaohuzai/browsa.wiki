@@ -41,3 +41,6 @@
 ---
 
 > 源头：AGENTS.md storage.js / 批E / 「History image lifecycle」/「Large-context latency」节；ADR-0005 / 0012 / 0013。同步于 2026-10-01。
+
+>
+> 相关页：[架构](Architecture-zh) · [安全模型](Security-Model-zh)

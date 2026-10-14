@@ -42,6 +42,8 @@ Switching conversations no longer cancels a running turn. The routing rule in on
 
 The keepalive alarm (30s period vs Chrome's 30s idle kill) is best-effort — the SW can still die mid-stream (memory pressure, extension reload), and when it does, every Map dies with it: nothing persisted, no error, and a reopened panel's `STREAM_PEEK` says not-in-flight. A real field loss (OpenSquilla turn, 2026-10-13) drove a durable mirror: `initStreamState` seeds a `chrome.storage.session` record (index key `browsa.inflightTurns` + per-tab `browsa.inflightTurn.<tabId>`), deltas flush to it debounced (1s, acc tail-capped at 512KB), every terminal path deletes it. On the next SW wake `salvageDurableTurns()` (kicked at module eval, memoized; `STREAM_PEEK` awaits the same promise before answering "not in flight") appends the partial as an `{ interrupted: true }` entry through the SAME origin/bg routing (`persistTurnEntry`'s `fromDurable` — without it a backgrounded turn's salvage would leak into live history), and the peek answers `recovered: true` **read-once per tab** so the panel re-renders exactly once. A real (non-abort) error on a turn whose panel is already gone tombstones an ERROR + clears streamState — before this the state lingered as a zombie and a reopen resumed a dead stream into an eternal spinner. Salvage stays non-empty-only (a death before the first delta has nothing to salvage — the user turn is already in history).
 
+The completion-window race (2026-10-14 field report) is the salvage's sibling: a turn can FINISH inside the panel-rebuild window — DONE lands in storage after `renderHistory`'s init read of history, and STREAM_PEEK answers after `clearStreamState` — so the reply is persisted yet caught by neither path. The fix rides the same tombstones: PEEK's not-in-flight branch now **non-consumptively** checks `terminalTombstones` (`peekTerminalTombstone`; the take-once semantics elsewhere are unchanged) and answers `{ inFlight: false, justFinished: true }`, re-rendering the panel exactly once via the same path as `recovered`.
+
 ## MV3 service-worker gotchas (read before writing SW-side code)
 
 - The SW sleeps after ~30s idle. **Module-level Maps reset on every restart** — never store durable state there.
@@ -137,4 +139,7 @@ Housekeeping rulings: the pass is UNCONDITIONAL with no user-facing setting (a b
 
 ---
 
-> Source of truth: AGENTS.md "Message flow", "Port lifecycle", "MV3 service worker gotchas", "Background streams across session switches" sections; CONTEXT.md glossary. Synced 2026-10-01.
+> Source of truth: AGENTS.md "Message flow", "Port lifecycle", "MV3 service worker gotchas", "Background streams across session switches", "Durable in-flight turn record" sections; CONTEXT.md glossary. Synced 2026-10-14 (completion-window race added).
+
+>
+> Related: [Storage Model](Storage-Model) · [Providers and Agents](Providers-and-Agents) · [Design Decisions](Design-Decisions)

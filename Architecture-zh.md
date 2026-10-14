@@ -42,6 +42,8 @@ background.js（service worker，单一消息路由器）
 
 保活闹钟（30s 周期 vs Chrome 30s 空闲击杀）只是尽力而为——SW 仍可能在流式中途被杀（内存压力、扩展重载），而它一死所有 Map 陪葬：不落库、无错误，重开面板的 `STREAM_PEEK` 只会说不在流式中。真实事故（2026-10-13 OpenSquilla 回合整轮蒸发）催生了 durable 镜像：`initStreamState` 在 `chrome.storage.session` 种一条记录（索引键 `browsa.inflightTurns` + 每 tab `browsa.inflightTurn.<tabId>`），delta 防抖落盘（1s，acc 尾部截断 512KB），一切终止路径删除记录。下一次 SW 醒来时 `salvageDurableTurns()`（模块加载时踢一脚、按生命周期 memoize；`STREAM_PEEK` 在回答「不在流式中」之前 await 同一个 promise）把已流出文本按同一套 origin/bg 路由补成 `{ interrupted: true }` 条目（`persistTurnEntry` 的 `fromDurable`——不传的话后台流的收尸会漏进 live history），peek 以**每 tab 读一次**的 `recovered: true` 回答，面板据此重渲一次。面板已关时到来的真实（非中止）错误会盖 ERROR tombstone 并清 streamState——此前状态会变僵尸，重开面板 resume 一条已死的流转到永远。收尸保持非空才收（首个 delta 前死亡无可收——用户轮本就已在历史里）。
 
+完成窗口竞态（2026-10-14 字段报告）是收尸的孪生问题：回合可能在面板重建窗口内**完成**——DONE 落库在 `renderHistory` 的 init 读历史之后、STREAM_PEEK 又在 `clearStreamState` 之后才应答——回复在库里却两头没接住。修复复用同一套 tombstone：PEEK 的 not-in-flight 分支现在**非消费地**检查 `terminalTombstones`（`peekTerminalTombstone`；其他路径的一次性 take 语义不变），回 `{ inFlight: false, justFinished: true }`，面板走与 `recovered` 相同的路径重渲一次。
+
 ## MV3 service worker 的坑（写 SW 侧代码前必读）
 
 - SW 空闲 ~30s 睡眠。**模块级 Map 每次重启清零**——持久状态不许放 Map。
@@ -137,4 +139,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」等节；CONTEXT.md 词汇表。同步于 2026-10-01。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-14（补完成窗口竞态）。
+
+>
+> 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)

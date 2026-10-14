@@ -72,3 +72,6 @@ All fetch/preset failures fail-open: the raw code block is restored and the crea
 ---
 
 > Source of truth: AGENTS.md "sidepanel.js module split" (render.js / mermaid-utils / chem / dot), "Renderer-vendor audit", 批B/批C invariants; ADR-0008 / 0010 / 0011. Synced 2026-10-07 (post-mount text-fit + timeline CJK break).
+
+>
+> Related: [Security Model](Security-Model) · [Architecture](Architecture) · [Design Decisions](Design-Decisions)

@@ -80,3 +80,6 @@ Bilibili 全不需要这套——`/x/player/wbi/v2` 轨道列表 + CDN 字幕 JS
 ---
 
 > 源头：AGENTS.md「Video ASR subtitles (multi-provider)」节；attach-asr.js / attach-asr-qwen.js / asr-shared.js 头注释。同步于 2026-10-07（百炼适配器落地：omni chat + filetrans 任务 API、热词、原始字节直传、默认供应商翻转）。
+
+>
+> 相关页：[Provider 与 Agent](Providers-and-Agents-zh) · [安全模型](Security-Model-zh) · [架构](Architecture-zh)

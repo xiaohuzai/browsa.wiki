@@ -90,3 +90,6 @@ The `thinking` option (2026-09-11): all three stateless streams accept `thinking
 ---
 
 > Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-07 (squilla stream text routing).
+
+>
+> Related: [Architecture](Architecture) · [ASR and Video Analysis](ASR-and-Video-Analysis) · [Design Decisions](Design-Decisions)

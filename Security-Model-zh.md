@@ -56,3 +56,6 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 ---
 
 > 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-10-01。
+
+>
+> 相关页：[渲染管线](Rendering-Pipeline-zh) · [架构](Architecture-zh)

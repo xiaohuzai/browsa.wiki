@@ -72,3 +72,6 @@ Mol* 换掉 3Dmol.js 是用户拍板「业内都用 Mol*」：RCSB PDB、PDBe、
 ---
 
 > 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-10-07（挂载后文本贴合 + timeline CJK 断行）。
+
+>
+> 相关页：[安全模型](Security-Model-zh) · [架构](Architecture-zh) · [设计决策](Design-Decisions-zh)

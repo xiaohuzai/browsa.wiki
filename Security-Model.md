@@ -56,3 +56,6 @@ The ID shown in `chrome://extensions` is the only ground truth. Local gateways u
 ---
 
 > Source of truth: AGENTS.md sanitizer-gotchas, preExtractCleanup, DNR, extension-ID sections; ADR-0008 / 0009. Synced 2026-10-01.
+
+>
+> Related: [Rendering Pipeline](Rendering-Pipeline) · [Architecture](Architecture)

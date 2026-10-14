@@ -101,3 +101,6 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 ---
 
 > 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-07（squilla 流文本路由）。
+
+>
+> 相关页：[架构](Architecture-zh) · [ASR 与视频分析](ASR-and-Video-Analysis-zh) · [设计决策](Design-Decisions-zh)

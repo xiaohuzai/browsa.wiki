@@ -41,3 +41,6 @@ Site caches live in `chrome.storage.session`; restore is lazy (first `siteCacheC
 ---
 
 > Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-10-01.
+
+>
+> Related: [Architecture](Architecture) · [Security Model](Security-Model)

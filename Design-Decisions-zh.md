@@ -45,3 +45,6 @@
 ---
 
 > 源头：docs/adr/0001-0013 全部；AGENTS.md 各 do-not-re-propose 条目。同步于 2026-10-01。
+
+>
+> 相关页：[参与开发](Contributing-zh) · [Home](Home-zh)

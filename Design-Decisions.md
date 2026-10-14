@@ -45,3 +45,6 @@ These decisions are SETTLED. Each one has a real failure/argument history behind
 ---
 
 > Source of truth: docs/adr/0001-0013 in full; the do-not-re-propose entries across AGENTS.md. Synced 2026-10-01.
+
+>
+> Related: [Contributing](Contributing) · [Home](Home)
