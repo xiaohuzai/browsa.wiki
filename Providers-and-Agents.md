@@ -46,7 +46,7 @@ For agent providers the transcript already lives server-side (agent turns send o
 
 ## Approval / clarify relay
 
-Agent tool approvals and clarification prompts relay through `lib/handlers/approval-relay.js` (main chat keyed by tabId, detail thread by subId). The pending-entry shape IS the dispatch interface. On the UI side, `turn-chrome.js` is the turn chrome shared by both surfaces (wait indicator, tool progress, approval/clarify cards, usage chip).
+Agent tool approvals and clarification prompts relay through `lib/handlers/approval-relay.js` (both surfaces key pending entries by `agentPendingKey(scope)` — `<tabId|subId>::<seq>` — so concurrent requests stack; cards relay by their own reqKey, 2026-10-15). The pending-entry shape IS the dispatch interface. On the UI side, `turn-chrome.js` is the turn chrome shared by both surfaces (wait indicator, tool progress, approval/clarify cards, usage chip).
 
 ## Provider selection UI (settled rules)
 
@@ -89,7 +89,7 @@ The `thinking` option (2026-09-11): all three stateless streams accept `thinking
 
 ---
 
-> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-07 (squilla stream text routing).
+> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-15 (approval stacking).
 
 >
 > Related: [Architecture](Architecture) · [ASR and Video Analysis](ASR-and-Video-Analysis) · [Design Decisions](Design-Decisions)

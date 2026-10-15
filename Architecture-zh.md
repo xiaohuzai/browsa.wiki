@@ -115,7 +115,9 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 **滚动解耦**：`.detail-thread-messages` 设 `overscroll-behavior: contain`——卡是 `#messages` 里的嵌套滚动器，不加这条两边滚动器边界会互相链滚（用户报告的「滚动耦合」：读长卡把主会话拽走；卡也会吞掉本该滚主区的滚轮）。
 
-**Agent 过程面（2026-09-11/12/13）**：subchat-handler 三个 agent 分支（Hermes runs / opencode / bridge）都推 `SUBCHAT_TOOL_PROGRESS` / `SUBCHAT_APPROVAL` / `SUBCHAT_CLARIFY`；卡内渲染与主面板同款的 pre-bubble 进度行与审批/澄清卡，按 `data-sub-id`（而非 tabId）pin（全部收敛进 `turn-chrome.js` + `tool-tier.js`，无卡内副本）。回复经 SUBCHAT 键孪生消息 `SUBCHAT_APPROVAL_RESPOND`/`SUBCHAT_CLARIFY_RESPOND` 中继；pending 条目存 subchat-handler 自己的 subId Map。finalize/stop/fail 跑 `clearTurnChrome(el)`。「思考中… Ns」等待指示器从发送跑到首个事件（agent 供应商每请求新建 agent，此前整个 prefill+推理窗口卡面全静默）。回合收尾对齐：TOOL_PROGRESS 文本累积、DONE 折成同一款 `<details class="tool-history">`（中止丢弃、仅 DONE 折叠）；`SUBCHAT_DONE.usage` 同时吃 OpenAI 与 Hermes runs 两套字段，渲染同款 token chip（t/s + 时长）。
+**Agent 过程面（2026-09-11/12/13）**：subchat-handler 三个 agent 分支（Hermes runs / opencode / bridge）都推 `SUBCHAT_TOOL_PROGRESS` / `SUBCHAT_APPROVAL` / `SUBCHAT_CLARIFY`；卡内渲染与主面板同款的 pre-bubble 进度行与审批/澄清卡，按 `data-sub-id`（而非 tabId）pin（全部收敛进 `turn-chrome.js` + `tool-tier.js`，无卡内副本）。回复经 SUBCHAT 键孪生消息 `SUBCHAT_APPROVAL_RESPOND`/`SUBCHAT_CLARIFY_RESPOND` 中继；pending 条目存 subchat-handler 自己的 reqKey 键控 Map（`agentPendingKey(subId)`——2026-10-15 堆叠，见下）。finalize/stop/fail 跑 `clearTurnChrome(el)`。「思考中… Ns」等待指示器从发送跑到首个事件（agent 供应商每请求新建 agent，此前整个 prefill+推理窗口卡面全静默）。回合收尾对齐：TOOL_PROGRESS 文本累积、DONE 折成同一款 `<details class="tool-history">`（中止丢弃、仅 DONE 折叠）；`SUBCHAT_DONE.usage` 同时吃 OpenAI 与 Hermes runs 两套字段，渲染同款 token chip（t/s + 时长）。
+
+**并发审批堆叠（2026-10-15，qoder 现场报告）**：审批/澄清 pending 条目曾按 surface 单槽键控（`pendingApprovals.set(tabId, …)`），且 `showApprovalCard` 开头就 `removeAgentCards()` 清场——同一 surface 的第二个并发审批事件会覆盖第一条（requestId 永久丢失、agent 干等），旧卡从 DOM 消失，还有窄竞态：应答在途时槽位被覆盖，给 A 的「允许」错配到 B 的 requestId 上。桥侧先把自家适配器的审批串行化（agent-bridge v0.9.0——消灭了现实触发点，但那是兼容层不是治本）；browsa 随后治本：每条 pending 按 `agentPendingKey(scope)`（`<tabId|subId>::<seq>`）键控，APPROVAL/CLARIFY chunk 带 `reqKey`，卡片**堆叠**（按 reqKey 去重、插到最后一张卡后保持请求顺序），`APPROVAL_RESPOND`/`CLARIFY_RESPOND` 按 reqKey 精确路由、答成即删（失败则条目与卡片都保留供重试），回合收尾/中止按 scope 清扫，STREAM_PEEK 的 in-flight 分支返回 `pendingAgentCards`——面板重开时流正停在等审批会把未决卡重新挂上，而不是留下一个只能等 idle-stop 收尸的无人可答回合。行为地板：approval-clarify.test.mjs（reqKey 路由/答成删/PEEK 补挂/创建点 pin）+ lib-detail-thread.test.mjs（两事件→两卡→各答各的，变异验证）。
 
 **↑/↓ 召回自有 scope（2026-09-21 用户拍板；ADR-0006）**：卡输入有自己的召回清单（`createInputHistory({storageKey:'subchatInputHistory'})`，模块级、所有卡共享——每张卡各一份空清单会让 ↑ 毫无用处），与主 composer **刻意分离**：卡内 ↑ 只召回追问，绝不召回主聊天发送。`send()` 先 `pushInputHistory(q)` 再 `resetHistoryNav(input)` **然后才清空**——顺序有讲究：reset 会把 pre-nav 草稿写回输入框，反序会把已清空的输入又填上。无草稿持久化（这张召回表是卡片特性唯一的 chrome.storage 写；会话内容仍不落盘）。
 
@@ -141,7 +143,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-15（补知乎配图姊妹回归；zhimg 门真值表更正）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-15（补审批卡并发堆叠；知乎配图姊妹回归；zhimg 门真值表）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)

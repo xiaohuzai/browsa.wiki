@@ -56,7 +56,7 @@ squilla ✓（2026-10-07：v4 WS `sessions.rename {key, displayName}`，gateway 
 
 ## 审批 / 澄清中继
 
-agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` 单点中继（主聊天 tabId 键 / 追问卡 subId 键双路）。pending 条目的形状就是分派接口。UI 侧 `turn-chrome.js` 是主聊天与追问卡共享的回合外壳（思考中指示、工具进度、审批卡、用量 chip）。
+agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` 单点中继（两路 pending 条目都按 `agentPendingKey(scope)`——`<tabId|subId>::<seq>`——键控，并发请求堆叠，卡片各按自己的 reqKey 中继，2026-10-15）。pending 条目的形状就是分派接口。UI 侧 `turn-chrome.js` 是主聊天与追问卡共享的回合外壳（思考中指示、工具进度、审批卡、用量 chip）。
 
 ## Provider 选择 UI 的既定规则
 
@@ -99,7 +99,7 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 
 ---
 
-> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-07（squilla 流文本路由）。
+> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-15（审批卡并发堆叠）。
 
 >
 > 相关页：[架构](Architecture-zh) · [ASR 与视频分析](ASR-and-Video-Analysis-zh) · [设计决策](Design-Decisions-zh)
