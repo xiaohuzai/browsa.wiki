@@ -81,6 +81,8 @@ background.js（service worker，单一消息路由器）
 
 方法教训（用户明令的接线测试地板，2026-10-11）：**任何跨层数据搬运的重构之后，重跑形状 lockstep 接线测试，别只跑单元套件**——存储半由 `test/attach-site-images.test.mjs` 过真 `handle()` 钉住，线上半由 `chat-rebuild-channels` 的「Channel 0」钉住（存储形状的条目必须在每条协议上露出像素），字节随行由 `site-synthesizers.test.mjs` 钉住；两半在文档化的入口形状会合，任何一侧漂移都会变红。
 
+**姊妹回归，文本侧（2026-10-15，用户报告「知乎专栏图片 attach 不上去」）**：#223 的知乎全文 fallback 是相反的失败形状——提取成功，但 API 的 content HTML 走了纯 `textContent` 剥离，图片 URL 在 content script 里就死了，而合成模式 `zhihu` 又不在 `ATTACH_MODE_CAPS` 里、没有任何配图通道。修复让知乎汇入文章配图管线（而非字节表那条）：`zhihu-content-script.js` 的 `htmlToArticleText` 按文档序遍历 API HTML 输出 `![alt](url)`（`data-actualsrc`/`data-original` 优先于 80px `src` 变体、跳过每张图自带的 `<noscript>` 孪生、alt 里的 markdown 破坏字符消毒），`ATTACH_MODE_CAPS.zhihu = { inlineImages: true }` 接上 reader/auto 同一条 `inlinePageImages` 下载路径。新坑：**zhimg.com 是 Referer 门禁 CDN**——2026-10-15 同 IP 对照实测（无 Referer 403、伪造 Referer 403、知乎站内 Referer 200）——而 SW 上下文的 fetch 不带 Referer，所以 background 的 inlineImages 分支查 `lib/page-images.js` 的 `IMAGE_CDN_REFERER_GATES` 门表，命中即经 `registerPageImageReferer`（`lib/sidepanel/media-headers.js`，固定 ruleId 9000001，initiatorDomains 限定扩展自身）挂 session DNR 规则给下载注入站内 Referer，`finally` 移除。铁律：往门表加新图床前必须实测该 CDN 的 Referer 行为。未接线的姊妹（同形状、无人报告、不是回归）：juejin/dedao/geektime/xueqiu 合成模式同样没有 caps 行——接之前先验各家 CDN。变异验证过的测试地板：`attach-site-images`（handle() 级：锚点+字节+门生命周期 / 非门域不碰 DNR / 全失败 fail-open 且规则不泄漏）、`site-content-scripts`（转换器，jsdom）、`lib-page-images`（门表）、`lib-attach-modes`（caps 集合）。
+
 ## 延迟入库附加家族（2026-09-20 重构批）
 
 五个延迟入库 case（`ATTACH_SCREENSHOT_CONFIRM` / `ATTACH_PDF_CONFIRM` / `ATTACH_OFFICE_CONFIRM` / `ATTACH_ASR_CONFIRM` / `ASR_FRESH_URLS`）原样搬进 `lib/handlers/attach-confirm-handler.js`（`handleAttachConfirm` + `ATTACH_CONFIRM_TYPES`；`handle()` 用一次 `has()` 路由）。它们是一个家族——各自收尾一个面板发起的延迟附加管线并落库——存储配方（attachId 盖章 / 条目组装 / 追加 / boundUnseenImageBytes / 摘要踢一脚）单点在 `lib/handlers/attach-store.js` 的 `storeAttachment()`。行为 pin（同一批 confirm 测试）：screenshot 传 `summarize:false`；ASR 传 `summarizeText`（预提示字幕稿，防 VIDEO_NOTE_HINT 顶翻阈值边界）；office ext 缺省时 header 不带格式注。五份内联模式能力表 + 延迟派发键合为一张表 `lib/attach-modes.js`（`ATTACH_MODE_CAPS` + `DEFERRED_HANDOFFS`），ATTACH_PAGE 与 attach-orchestrator 共读；asr-pending **刻意不是表行**（它的 handoff 是行为性的，需要 `all.asr` 设置）。`lib/constants.js` 持有共享的 `VIDEO_NOTE_HINT`/`PAGE_CONTEXT_PREFIX`。
@@ -139,7 +141,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-14（补完成窗口竞态）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-15（补知乎配图 Referer 门姊妹回归）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
