@@ -22,15 +22,15 @@ All user data lives in `chrome.storage.local`, wrapped by `lib/storage.js`. No a
 
 ## Image lifecycle: pixels are never destroyed (ADR-0013, hard constraint)
 
-**A bubble shows what was sent** — stored image pixels are never deleted or degraded (session snapshots include bytes too, ADR-0005). All compaction happens on the REQUEST side:
+**A bubble shows what was sent** — stored image pixels are never deleted or degraded (session snapshots include bytes too, ADR-0005). And since 2026-10-14 (KV-cache ruling, ADR-0013 amendment) they ride to the MODEL verbatim too: provider prefix caches hit only on byte-identical prefixes, so the old request-side compaction was removed — any mid-history rewrite busted the cached state for the whole suffix after it, later text included:
 
-- `imagesSeen` stamping: after a successful turn, image-bearing entries get stamped; request builders call `prepareHistoryForModel`, which replaces SEEN images with label placeholders (`[图N]` / `[Figure 3: …]`) and passes UNSEEN ones through with pixels. Later turns resend cheap text instead of ~1K tokens/image.
+- `imagesSeen` stamping is LEGACY BOOKKEEPING only: entries still get stamped post-answer (older snapshots carry the flag), but `prepareHistoryForModel` merely strips the flag from request bodies — images ride as pixels on every turn, and later turns keep seeing figure pixels (the old "labels only" tradeoff is reversed; cache-hit pricing — DeepSeek ~1/10, Anthropic 0.1x, OpenAI 0.5x — makes verbatim cheaper than the re-prefill the rewrite caused).
 - `boundUnseenImageBytes`: panel-open hygiene — parked unseen pixels capped at 8MB by DOWNSCALING the oldest to thumbnails (never labels: an entry that loses pixels loses its bubble picture). The newest image-bearing entry is always spared.
 - Agent providers need zero changes: `buildAgentTurn` only collects the (never-answered, never-stamped) trailing page-context run.
 
 ## Request-side context slimming
 
-- **Context aging** (`ageStaleAttachments`): at send time, "cold" attaches (not the newest, ≥3 user turns behind, ≥8000 chars) become a one-line deterministic stub — storage untouched; determinism keeps the provider cache prefix stable after the one-time break.
+- **Context aging — REMOVED (2026-10-14)**: `ageStaleAttachments` is deleted; `sendHistory = history` verbatim in handleChat. The remaining rewrites are one-time and deterministic, never per-turn: `stubOversizedAttachments` (context-overflow self-rescue) and `boundUnseenImageBytes` below.
 - **Attach auto-summarize**: above-threshold attachments get one LLM compression pass after storing; multimodal `image_url` blocks survive the rewrite.
 - **Overflow rescue**: a turn failing on context overflow rebuilds the request with large attaches trimmed and retries once; storage is rewritten ONLY after the retried turn succeeds — the raw attachment survives failure.
 
@@ -40,7 +40,7 @@ Site caches live in `chrome.storage.session`; restore is lazy (first `siteCacheC
 
 ---
 
-> Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-10-01.
+> Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-10-14 (KV-cache ruling).
 
 >
 > Related: [Architecture](Architecture) · [Security Model](Security-Model)
