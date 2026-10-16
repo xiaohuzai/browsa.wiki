@@ -79,6 +79,16 @@ background.js（service worker，单一消息路由器）
 
 同日全库同类事故审计（用户：「别的功能会不会也这样改坏」）：(1) 消息通道图——SW+面板+内容脚本的每个 `type:` 字面量对全部接收方：干净，无死通道（`NAV_HELLO_ACK` 是面板不读的 fire-and-forget ack，无害）；(2) ctx 字段图——一处实弹（选区 markdown 曾写零消费者的 `ctx.selectedFormat`；改 `ctx.format`，pin 在 `test/attach-selection-markdown.test.mjs`），另三个只写不读的元数据字段无害留任；(3) `GET_XHS_NOTE` 自 2026-10-01 起无生产发送者，但删除尝试后**回滚**——它是 background-handler.test.mjs 安全 pin 的测试缝（tabId 源自 `sender.tab.id`，绝不用客户端传的 `msg.tabId`），代码内注释已写明该角色。RESIDUAL（未真机验证）：xhscdn 的页内 `fetch(url, {mode:'cors'})` 假定 CDN 发 ACAO；若 CORS 收紧，下一杠杆是 SW 侧 fetch（host_permissions 绕 CORS）+ `media-headers.js` DNR 配方；诊断看 SW console 的 `N site images` 计数与页面 console 的 `browsa[xhs]: fetched N/M`。
 
+## 2026-10-16 推文 syndication 兜底（给「提取失败」下定义）
+
+用户报告：附加 `x.com/.../status/…` 拿到的是 Jina Reader 输出——一墙 Log in/Sign up 噪声、图片全丢。根因：页内 X 提取（`activeXFetch` 读 `window.__INITIAL_STATE__` / `data-testid` DOM，而 X 在主动破坏这两样）落空后，auto 模式的「<200 字符 = 提取失败」启发式静默跌到 r.jina.ai——匿名服务端抓取，X 对它只给登录墙。登录救不了：页内路径消费的是页面内部结构，不是带鉴权的 API。两个修复一起落：
+
+- **推文 URL 接上免登录权威源**：`tryXActiveFallback` 的空路径改调 `cdn.syndication.twimg.com/tweet-result`——X 自家 embed 数据源（免登录免 Cookie 免 DOM：全文/作者/计数/`mediaDetails` 原图 URL；token 是 react-tweet 公开公式、测试用字面量钉死；`display_text_range` 截掉模型打不开的 t.co 短链；照片 SW 侧下载压缩随 `imageBase64List`）。显式 jina 模式对推文 URL 同样先走本站路径——r.jina.ai 绝不能伺候推文。端点不含可见回复；回复仍在页内路径。
+- **「提取失败」有了真正的定义**：`autoJinaFallbackWarranted`（page-extractor 纯函数）以两层替换裸长度检查——绝对下限（<200 字符，原有救援全保留）+ 相对亏空（页面自身 `body.innerText` 量 >2000 且提取量不足两成——付费墙/重 JS 页被救得更多，天然短的页面不再误判），站点合成产物（`siteSynthesized`，`makeSynthResult` 单点标记）永不回退——短推文天然短。探针不可用 → 相对层失效，fail-open。
+
+同日对齐：browsa 的 squilla 附件上限 10→16（upstream 0.5.6 网关合同；把本地检出快进到最新 main 实证）。行为地板变异验证五路（删兜底/删抢占/改坏 token 公式/拆站点门/拆相对亏空层，各红其位）：`attach-site-images`「X syndication 兜底」节 + `lib-page-extractor` 真值表 + `site-synthesizers` 映射用例。裁决卡在 AGENTS.md「X/Twitter syndication fallback」。
+
+
 方法教训（用户明令的接线测试地板，2026-10-11）：**任何跨层数据搬运的重构之后，重跑形状 lockstep 接线测试，别只跑单元套件**——存储半由 `test/attach-site-images.test.mjs` 过真 `handle()` 钉住，线上半由 `chat-rebuild-channels` 的「Channel 0」钉住（存储形状的条目必须在每条协议上露出像素），字节随行由 `site-synthesizers.test.mjs` 钉住；两半在文档化的入口形状会合，任何一侧漂移都会变红。
 
 **姊妹回归，文本侧（2026-10-15，用户报告「知乎专栏图片 attach 不上去」）**：#223 的知乎全文 fallback 是相反的失败形状——提取成功，但 API 的 content HTML 走了纯 `textContent` 剥离，图片 URL 在 content script 里就死了，而合成模式 `zhihu` 又不在 `ATTACH_MODE_CAPS` 里、没有任何配图通道。修复让知乎汇入文章配图管线（而非字节表那条）：`zhihu-content-script.js` 的 `htmlToArticleText` 按文档序遍历 API HTML 输出 `![alt](url)`（`data-actualsrc`/`data-original` 优先于 80px `src` 变体、跳过每张图自带的 `<noscript>` 孪生、alt 里的 markdown 破坏字符消毒），`ATTACH_MODE_CAPS.zhihu = { inlineImages: true }` 接上 reader/auto 同一条 `inlinePageImages` 下载路径。新坑：**zhimg.com 按「不像浏览器 且 无站内 Referer」拒件**——2026-10-15 同 IP 真值表：curl UA 无/伪造 Referer 403、curl UA + 知乎 Referer 200、**浏览器 UA 无 Referer 也 200**——真扩展 SW 裸 fetch 现况靠浏览器特征启发式可过，但启发式一旦收紧就静默降级 fail-open，所以显式合同照钉： background 的 inlineImages 分支查 `lib/page-images.js` 的 `IMAGE_CDN_REFERER_GATES` 门表，命中即经 `registerPageImageReferer`（`lib/sidepanel/media-headers.js`，固定 ruleId 9000001，initiatorDomains 限定扩展自身）挂 session DNR 规则给下载注入站内 Referer，`finally` 移除。铁律：往门表加新图床前必须实测该 CDN 的 Referer 行为。同日姊妹审计把家族其余接通：**juejin** 只差 caps 行（`mark_content` 原生 Markdown；byteimg 签名 URL 鉴权在 URL 里——实测不挑 UA/Referer），**geektime** 与知乎完全同形（`textContent` 剥图）——同款自包含 `htmlToArticleText` 转换器 + 两处拦截绑定的源码 lockstep pin（课程配图是 `//static001.geekbang.org` 协议相对 URL，由 `collectMarkdownImages` 按页面 base 绝对化），**xueqiu** 帖子图两个来源接住（内联 `<img>` 原位转 markdown + `image_info_list[].filename`——RSSHub 同字段——追加为 `xqimg.imedao.com` URL；CDN 对真图未实测，fail-open 兜底，出现真实 403 再入门表）。**dedao 仍未接，已知缺口但不是回归**：`content` 字段原样透传（HTML 不剥不转），修复需要真实付费内容样本定形状——勿盲改。变异验证过的测试地板：`attach-site-images`（handle() 级：锚点+字节+门生命周期 / 非门域不碰 DNR / 全失败 fail-open 且规则不泄漏；另含用户 2026-10-15 令「写上测试用例把底兜住」后新增的**链路节**——jsdom 驱动真实 `activeZhihuFetch`/`extractZhihuArticle`、只 stub 网络，产出喂真实 ATTACH_PAGE，加被动路径 toText 绑定的源码 lockstep pin。钉住的教训：落库桩测试天然喂手工提取结果，提取侧能力丢失时照样绿——站点能力必须有一条只 stub 网络的链路测试）、`site-content-scripts`（转换器，jsdom）、`lib-page-images`（门表）、`lib-attach-modes`（caps 集合）。
@@ -143,7 +153,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-15（补审批卡并发堆叠；知乎配图姊妹回归；zhimg 门真值表）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-16（推文 syndication 兜底 + 提取失败判据正解化；审批卡并发堆叠；知乎配图姊妹回归）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
