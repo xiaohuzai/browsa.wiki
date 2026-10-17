@@ -151,9 +151,33 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 事务性裁决：该流程**无条件运行、无用户设置**（`autoCleanBeforeExtract` 开关曾短暂存在，用户明令删除——硬编码默认行为，不加没人要的开关）；只在 `runGenericExtraction` 内运行（YouTube/Bilibili/XHS 站点快路径与 PDF/截图/选区都在 `extractActiveTab` 提前返回、到不了这里）；`loadSiblingFn` 的函数提取正则必须容 `async function` 声明——原来的 `function NAME(…)` 模式漏了关键字，会把 `preExtractCleanup` 带 await 的函数体在测试运行时搞成 SyntaxError（`(?:async\s+)?function`——向后兼容，惠及未来一切 async MAIN-world 注入）。
 
+## 2026-10-17 全库优化审计
+
+一轮覆盖面板 UI、后台/存储、渲染、内容脚本、测试/构建/依赖的完整审计落了一大批结构性修复。以下裁决未来不得静默回退：
+
+**CHAT handler 的按回合状态归属。** 同一个 `tabId` 可能出现第二个回合（面板的 in-flight 门在某个 `await` 之前，双击可以钻过去；重放/重分配是另一条路径），两轮会写同一组 per-tab 槽位（`chatControllers`、`streamState`、`idleTimerResetters`、`activeRunIds`）。旧 `finally` 无条件全删，于是**先结束**的那轮会销毁**较新**那轮的取消句柄（Esc 不再中止它）、idle 重置器（长工具调用被 5 分钟误杀）和累计文本（resume 显示空气泡）。现在 `initStreamState` 返回状态记录，所有清理点过 `ownsStream()` / `ownsController()` 门；Hermes run 另存本回合自己的 `ownRunRecord` 而不信任共享槽位。地板：`test/chat-turn-ownership.test.mjs`（驱动两个真实并发回合）。
+
+**共享 SSE 骨架的 reader 生命周期。** `openSseStream` 的读循环包在 `try/finally` 里并 `reader.cancel()`。fatal provider 事件（`run.failed` / `response.failed` / `error`）是从 `parseEvent` 里抛出的——也就是读循环正挂在两次 read 之间——包之前 HTTP body 会一直开着（服务端可能继续生成/计费），reader 挂到 SW 回收。
+
+**行式 SSE 传输单点。** bridge-client 的 `POST /turns` 与 opencode-client 的 `/event` 各自手写过同一个循环（read 与 abort promise 竞速、增量解码、按 `\n` 切、去尾随 `\r`、逐行分发）。`lib/sse-reader.js` 的 `readSseLines` 拥有这段传输，客户端只留各自的词汇表。llm-client 的 `sseEventName()` 同理是 chat/responses/anthropic 三个解析器取 `event:` 行的唯一实现。
+
+**MAIN-world 站点脚本共享一个 relay。** 十个站点拦截器各带一份逐字相同的 `relayToHost`——线格式改一次要改十处，正是 v0.19.1 MAIN-world 迁移里已经杀死过这条通道的那类漂移。现在由 `lib/content-scripts/site-common.js` 拥有，manifest 在每个站点条目里把它**排第一**（顺序由 `site-content-scripts.test.mjs` 断言；漏插或错序会让每个拦截器在第一次推送时抛错）。
+
+**存储：session store 扫描改索引，搜索摘要收小。** agent 身份启动时用 `chrome.storage.session.get(null)`，这会连带反序列化同 store 里的站点缓存条目和 durable 在途回合记录（每 tab ≤512KB 尾部）。新增 `browsa.agentSessionKeys` 索引把扫描限制在自有键上，全量读只保留为一次性 legacy 迁移。另外每个保存会话的 `textDigest` 上限从 100K 降到 16K：100K 时 50 个会话的索引可达 ~5M 字符，而每次 append/置顶/改名都会全量重写索引，把 split-key 布局的收益吃掉了。
+
+**站点缓存按 host 选源。** 条目只按 `tabId` 键控，而每个站点的推送都落在同一个 tab 里，于是「registry 第一个命中」会让同一 tab 内导航后旧站的 YouTube 条目遮蔽新站的知乎条目——合成器的 host 守卫随后拒掉它，附加静默退化成主动抓取。现在 `getSiteCache(tabId, url)` 选与当前 host 匹配的源，并把该 tab 里不匹配的条目判为 stale 删除。
+
+**后台回合的原会话被删除。** 路由规则是「写进这轮**开始**时所在的会话」。原会话不存在时，旧兜底会追加到 LIVE history——把回复写进用户切过去正在看的那段对话，正是该路由要防的跨会话泄漏——而直接丢弃又违反「never silently drop a turn」。`storage.rescueOrphanedTurn(originId, entry)` 用原 id 重建该会话（抽屉里显示「Recovered turn (…)」），文本得以保留且不会出现在屏幕上。
+
+**气泡加宽不再用 `:has()`。** 六个渲染器需要让 assistant 气泡拿到确定宽度（只有围栏、没有引导文字的回复否则会把百分比尺寸的 viewer 压成细条）。这原本是六条 `.msg.assistant:has(.xxx)` 规则；流式每帧都在改气泡 DOM，每次变更都让浏览器在祖先上重算这些规则。现在渲染器换入 wrapper 时给气泡盖 `.has-live-diagram`（`markBubbleWide`）；`render-contract-lockstep` 断言六处调用齐全并禁止退回 `:has()`。
+
+**构建、打包与暴露面。** 所有 vendor 源都声明在 `devDependencies`，缺源现在**直接构建失败**（静默跳过会留下旧 bundle，其 CSP 补丁未必匹配新版本）。`build/entries/marked-entry.mjs` 把 marked 16 的命名导出重新挂成可调用的 default，保住渲染器与测试依赖的 `import marked from …` 契约。`package.mjs` 改成**白名单**枚举（manifest 引用 + 固定运行根），取代曾三次把开发物料扫进商店包的 deny-list；生成后另有独立 verifier 复核。Pages 部署排除 `*.md`（内部策略文档曾被公开可索引）与未被引用的宣传母版。`web_accessible_resources` 收窄到图标与语言字典——Readability/Turndown 由 SW fetch 后以文件注入，页面从不按 file URL 读它们。`connect-src` 的 `ws://` 收窄到 loopback（OpenSquilla gateway 默认值），`wss://*` 保留以支持远程 gateway。
+
+**reader 模式的库注入不再 eval。** `ensureReadabilityInjected` 原来在被注入函数里 `fetch` + 间接 `eval`，而这受**页面**的 `script-src` 约束；没有 `unsafe-eval` 的站点（GitHub 等）会抛错，reader/auto 于是静默退化成 DOM-tree 抓取。现在改用 `chrome.scripting.executeScript({ files })` 注入 vendor bundle——页面 CSP 管不到——并有源码 pin 防回退。
+
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」等节；CONTEXT.md 词汇表。同步于 2026-10-16（推文 syndication 兜底 + 提取失败判据正解化；审批卡并发堆叠；知乎配图姊妹回归）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
