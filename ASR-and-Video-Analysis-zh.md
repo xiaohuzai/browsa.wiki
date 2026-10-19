@@ -51,7 +51,7 @@ timedtext 只对播放器自己带的 POT 请求吐真内容：直接抓 `captio
 
 Bilibili 全不需要这套——`/x/player/wbi/v2` 轨道列表 + CDN 字幕 JSON 都是主动拉取，与 CC 开关无关。
 
-**活动页形态（2026-10-19 用户报告）**：`/festival/…?bvid=BV…` 这类活动页把 bvid 放在查询参数里，且页面 `__INITIAL_STATE__` 没有 `videoData`（实测顶层 `bvid` 字段为 null）——主动抓取的 bvid 提取只认 `/video/` 路径时，整个链路第一步就抛 `'no bvid on page'`，attach 拿不到任何字幕/视频上下文。修复：`bilibiliBvidFromUrl` 按「`/video/` 路径 → `?bvid=` 查询参数」顺序提取（查询参数需过 `/^BV[A-Za-z0-9]+$/` 校验）；之后的 view API → cid → wbi/v2 → 字幕 JSON 链路对活动页原样可用。被动 interceptor 在活动页上也可能整体失效（播放器 API 调用发生在 iframe 里、内容脚本 `all_frames:false`），主动抓取是活动页的实际主路径。
+**活动页形态（2026-10-19 用户报告）**：`/festival/…?bvid=BV…` 这类活动页把 bvid 放在查询参数里，且页面 `__INITIAL_STATE__` 没有 `videoData`（实测顶层 `bvid` 字段为 null）——主动抓取的 bvid 提取只认 `/video/` 路径时，整个链路第一步就抛 `'no bvid on page'`，attach 拿不到任何字幕/视频上下文。修复：`bilibiliBvidFromUrl` 按「`/video/` 路径 → `?bvid=` 查询参数」顺序提取（查询参数需过 `/^BV[A-Za-z0-9]+$/` 校验）；之后的 view API → cid → wbi/v2 → 字幕 JSON 链路对活动页原样可用。被动 interceptor 在活动页上也可能整体失效（播放器 API 调用发生在 iframe 里、内容脚本 `all_frames:false`），主动抓取是活动页的实际主路径。同日补齐同族缺口：YouTube videoId 提取认 `/shorts/`、`/live/`、`/embed/`、`/v/` 路径（此前只认 `?v=`，Shorts 页第一步就 return null），bilibili 认 `?aid=`（view API 按 aid 查询）与 player.html 的 `?page=` 分 P 参数。
 
 ## 小宇宙播客 ASR（2026-10-06）
 
