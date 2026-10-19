@@ -51,6 +51,8 @@ timedtext 只对播放器自己带的 POT 请求吐真内容：直接抓 `captio
 
 Bilibili 全不需要这套——`/x/player/wbi/v2` 轨道列表 + CDN 字幕 JSON 都是主动拉取，与 CC 开关无关。
 
+**活动页形态（2026-10-19 用户报告）**：`/festival/…?bvid=BV…` 这类活动页把 bvid 放在查询参数里，且页面 `__INITIAL_STATE__` 没有 `videoData`（实测顶层 `bvid` 字段为 null）——主动抓取的 bvid 提取只认 `/video/` 路径时，整个链路第一步就抛 `'no bvid on page'`，attach 拿不到任何字幕/视频上下文。修复：`bilibiliBvidFromUrl` 按「`/video/` 路径 → `?bvid=` 查询参数」顺序提取（查询参数需过 `/^BV[A-Za-z0-9]+$/` 校验）；之后的 view API → cid → wbi/v2 → 字幕 JSON 链路对活动页原样可用。被动 interceptor 在活动页上也可能整体失效（播放器 API 调用发生在 iframe 里、内容脚本 `all_frames:false`），主动抓取是活动页的实际主路径。
+
 ## 小宇宙播客 ASR（2026-10-06）
 
 `ctx.mode === 'xiaoyuzhou'`（来自 `synthesizeXiaoyuzhouResult`，恒置 `noTranscript:true`——节目从来没有文字稿）加入后台的 ASR 交接（`isVideoPlatform`；变量名早于播客）→ `buildAsrPendingCtx` 第三分支：**无 executeScript 探针**。音频取拦截器缓存的节目 `mediaUrl`（enclosure），回退到 SW 抓节目页的 `og:audio` meta；两条路都必须过 `isXiaoyuzhouMediaUrl` 白名单（https + `xiaoyuzhoufm.com`/`*.aliyuncs.com`——enclosure/og:audio 是页面可控字段，所以必须白名单）。双向都失败 → 返回 null → 纯附加 + `noTranscriptHint`（ASR 开着但 ctx 构造返回 null 时也提示——此前是静默降级）。面板侧各平台怪癖：无 DNR 规则、无 fetch 级 Referer（OSS 公共读）、无 403 自愈（静态 URL 不重签名）；`videoAssetId` = `xy-<eid>`（**绝不能空串**——它是方舟文件缓存键，空串=所有节目共用一个缓存槽）；无模式选择卡（纯音频）；ATTACH_ASR_CONFIRM **不盖 `videoSrc`**（纯音频没有 seek 目标；时间戳胶囊/抽屉会点进死 `?t=`）。
