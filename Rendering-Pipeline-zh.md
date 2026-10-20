@@ -34,7 +34,7 @@
 
 渲染契约（教模型发什么围栏）只有一个文本源：`lib/prompt-assembly.js` 的 `CAPABILITY_HINTS_ENTRIES`——LLM/Hermes 系统通道的 `CAPABILITY_HINTS` 与 agent 首轮的 `AGENT_RENDER_HINT` 都是它的拼装，**不许再出现手抄镜像**（历史上 ```nn 就因镜像漏更新断供一天）。
 
-**回合成本分层（2026-10-20）**：契约分两层下发。`CAPABILITY_HINTS_ALWAYS`（1,647 字符）每回合必带——围栏菜单、通用 Markdown/写作规则、数学记法、图片 URL 禁造；围栏菜单是模型发现活渲染器的唯一途径，写作规则每一条都对应一个真实渲染 bug。渲染细节按家族拆成 `routing` / `mermaid` / `echarts` / `markmap` / `smiles` / `pdb` / `dot` / `article`，`buildRenderHints` 只拼接命中的家族：历史里出现过该家族的围栏就持续命中，否则由最新用户消息的触发词决定。家族按首次出现顺序输出，且只要历史里出现过任何渲染围栏，`routing` 就固定排最前——新家族激活是纯尾部追加，前缀缓存不失效；`article` 没有围栏、永远排最后，掉队只会截尾。实测每回合：闲聊 1.6K、分子 2.3K、柱状图 3.7K、状态机 3.8K、整理成文章 2.6K——旧行为一律 8.0K。触发词覆盖七个 UI 语言（中英日韩西葡俄）+ de/fr 回复语言，且每种语言只收动作词或专有名词（日文收「添削/記事に」而非裸「記事」，韩文收「그려/순서도」而非裸「그림」），「この記事を要約して」这类阅读请求不会误触成文契约。agent 通道首轮仍给完整 `AGENT_RENDER_HINT`：它们看不到 ALWAYS 底座，按家族门控会让整个会话断供。/prompt 检视器按存储对话重算**上一轮用户消息实际选中的家族**（说个 hi 就只显示 ALWAYS，不列全部契约）；有活跃家族时标题会点名（`active families: routing, mermaid`），把历史滞回显式化。没有活跃家族时该节直接不显示——检视器只列真正发送的内容（用户明确要求「发啥显示啥」）。
+**全量契约每回合下发（2026-10-20）**：同日上线的两段式（`CAPABILITY_HINTS_ALWAYS` + 按家族 `buildRenderHints`）已被撤销——用户报告模型只有被要求画图才画、偶尔整段纯文本；普通问答的契约从 8K 掉到 1.6K，丢掉了「什么内容该用哪种围栏」的指路。现在 `CAPABILITY_HINTS_ENTRIES` 在每次 CHAT/SUBCHAT 回合全量下发（约 9.1K 字符；worker 传 `CAPABILITY_HINTS`），/prompt 检视器原样列出这一整块。负向的「Err on the side of NOT drawing」已删除，换成两条正向契约：`RICH_MARKDOWN_RULE`（默认富 Markdown——标题、加粗、inline code、列表、表格、引用、带语言标签的代码块；短回答可保持纯文本）与 `FIGURE_PROACTIVITY_RULE`（内容本身有结构时主动配围栏图——一张合适的图胜过几张冗余图，真正简单的问题不必硬配）。agent 通道仍在首轮给完整 `AGENT_RENDER_HINT`（只发一次，由 agent 自己的服务端 transcript 记住）。**没有新的用户决定，不得再引入关键词/家族门控**——省下的 token 不值行为回退。
 
 ## vendor 加载与 CSP（细节见 ADR-0008 / 安全模型页）
 
