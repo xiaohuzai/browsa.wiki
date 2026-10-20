@@ -200,6 +200,28 @@ Hence `dev-preview/visual-check.mjs` (`npm run visual-check`): a real Chromium d
 
 **The stay-at-bottom INTENT must be kept apart from the geometry.** Content growth is NOT the user scrolling away, but a geometric test cannot tell the two apart: mermaid / KaTeX / RDKit / Mol* all resolve AFTER the first scroll and grow the content, so the viewport suddenly sits "above the bottom" and every later decision reads as "the user scrolled up" — **opening a conversation that contains a diagram parks the panel ~900px above the latest message**. The intent is now tracked on its own (`stickIntent`, lib/sidepanel/scroll-follow.js): scrolling up releases it, being at the bottom re-arms it, and content that lands while it holds re-anchors to the bottom; a user who deliberately scrolled up is never yanked back. The re-anchor uses a **MutationObserver, not a ResizeObserver** — the scroll container's own box never changes (only its `scrollHeight` does), so observing it never fires.
 
+
+## UI/UX audit, round two: the settings page, the conditional surfaces, the page-level surfaces (2026-10-20)
+
+Round one covered the panel's main surface. Round two rendered the surfaces that are normally INVISIBLE and audited them (tool: `dev-preview/ui-gallery.preview.html` — a shelf that renders the error card, approval card, clarification card, tool progress, choice request, multiselect bar, search bar, follow-up dock, lightbox, crop modal and prompt inspector from the REAL modules, plus two parallel audit agents).
+
+**The settings page had been the weakest surface in the product.** The main things fixed in this round:
+
+- **The bridge provider card's activation logic was duplicated**, and the copy referenced a `name` that is not one of the function's parameters — the browser resolves it to the global `window.name` (an empty string), so `cachedCfg.providers['']` is undefined and the activation silently no-ops. The correct copy (`wireProviderActivation(card, name)`) is called too, so the normal path "happens" to work — but the day someone calls only the broken one, a bridge card becomes a card that does nothing when clicked. **Duplication is a landmine; it is gone.**
+- **`#asrDocLink`'s href could be empty** → an empty href resolves to the current page, so clicking it reloads the settings page while still looking like a link. The link is now hidden outright when the provider ships no doc URL.
+- **The provider tab strip used `overflow: hidden`** → with several providers, the **"＋ Add Provider" entry — the only way to add one — was clipped out of sight**. It now scrolls horizontally with the ＋ pinned to the right.
+- **The settings page had NO global `:focus-visible` rule**: links and the focusable provider title fell back to the browser's default ring while form controls used an accent border — two focus languages on one page — and there was no forced-colors fallback (High Contrast strips box-shadow, so a keyboard user had no focus indicator at all). It now shares `--focus-ring` with the side panel.
+- **Control heights were 26/31/36px mixed** (four heights inside one card) → unified to 36px.
+- **The heading hierarchy was inverted**: the card h2 was 11px grey mono while the group titles nested inside it were 12.5px solid black — the child shouted, the parent whispered.
+- **The "✓ Saved" confirmation sat at the very bottom of a ~1900px page** → it is now a bottom-centred overlay, visible wherever the user is.
+- **The same action wore two weights** (the system-prompt card's Save was filled, the provider card's was outlined) → every card that needs an explicit Save now uses the primary button.
+
+**Conditional and page-level surfaces**:
+
+- **Two filled accent buttons sat side by side on the approval card** — "allow once" and "allow for the session" had the same weight, so it was easy to grant the wider one by accident. Only "allow once" is filled now; the broader grant is an outlined secondary.
+- **The multiselect checkboxes were cut in half by the panel's left edge** (`left: -22px` while the message column reserves only a 14px left margin → they landed at x = -8) → multiselect mode now opens a real gutter for them, top-aligned (a list you scan top-to-bottom reads better than one you scan down the middle).
+- **The selection toolbar's `.btn-ask` had NO CSS rule at all**: the toolbar's one primary action — "Ask", the way into browsa — looked exactly like the secondary actions beside it. It is a primary button now. The toolbar's palette lives in its own Shadow DOM (it has to: it floats over arbitrary pages) but its hues match the side panel.
+
 > Source of truth: AGENTS.md "Message flow", "Port lifecycle", "MV3 service worker gotchas", "Background streams across session switches", "Durable in-flight turn record", "Optimization sweep rulings" sections; CONTEXT.md glossary. Synced 2026-10-20 (UI/UX visual audit: outline-rail margin gutter, RDKit viewBox cropping, Mol* chrome theming, focus/z-index unification). Synced 2026-10-17 (whole-repo optimization sweep: per-turn state ownership, SSE reader lifecycle, shared line-SSE transport, site-common relay, storage session index, host-aware site cache, orphaned-turn rescue, CSP/WAR/package hardening, eval-free reader injection).
 
 >
