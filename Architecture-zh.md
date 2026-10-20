@@ -109,7 +109,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 渲染：每页只渲一次 `FIGURE_RENDER_WIDTH=1000px`（scale 上限 2×、白底填充——PDF 没有背景，透明页在 JPEG 里会黑底黑线）；bbox <2% 页面积跳过（装饰件），≥60% 或裁剪退化（<20px——错误的 bbox）转整页兜底；每张图长边压到 `FIGURE_MAX_LONG_EDGE=1568px`（视觉 token 成本随分辨率走，且图从历史每轮重发——上限跨会话复利）。每次调用换新字节缓冲——pdf.js 会 detach 传入的缓冲。
 
-**存储形状与 ATTACH_SCREENSHOT_CONFIRM 完全同构**：`## Figures` 小节按序列 caption 进 `finalText`；条目 `content` 变 `[{type:'text'}, …{type:'image_url'}]`，图像块顺序=图节顺序（caption↔图配对保住）；空/缺图保持纯字符串形状、历史保持均匀。Hermes 经 `buildRunsConversationHistory` 转 `input_image` 拿到图；非视觉后端无视之。`maybeSummarizeAttachment` 的重写保留既有 `image_url` 块（`[{text: 压缩体}, …原块]`）——若摘要把 caption 压掉，条目退化为「压缩正文 + 按序无标签图」，仍不劣于纯文本 PDF。
+**存储形状与 ATTACH_SCREENSHOT_CONFIRM 完全同构**：`## Attached PDF figures (visual context only)` 小节按序列出无编号 caption；条目 `content` 变 `[{type:'text'}, …{type:'image_url'}]`，图像块顺序=图节顺序。2026-10-21 起这些 PDF 图**刻意不可引用**：PDF 区域是自动检测/裁剪的，crop↔caption 对应经常出错，因此明确告诉模型不要用 `[图N]` 标记、也不要假定图号（旧契约会让渲染出的图和句子对不上）。网页文章/站点配图与视频关键帧保留 `[图N]` 契约——它们的锚点是可靠的。空/缺图保持纯字符串形状、历史保持均匀。`parseFigureLabels` 同时兼容旧的编号 `## Figures` 与新格式，旧条目仍能正确压缩。Hermes 经 `buildRunsConversationHistory` 转 `input_image` 拿到图；非视觉后端无视之。`maybeSummarizeAttachment` 的重写保留既有 `image_url` 块（`[{text: 压缩体}, …原块]`）——若摘要把 caption 压掉，条目退化为「压缩正文 + 按序无标签图」，仍不劣于纯文本 PDF。
 
 **已知边界（刻意的中道路线）**：caption 锚定在**没有页边界**的前提下给出图↔文对应——wasm `processPdf()` 返回**一整块**无页边界的 markdown（`\n\n` 与段落换行不可区分；用 2 页 fixture 探针实证），逐页抽取（`processPdf(bytes, {pages:[i]})`）每次重解析整个 PDF（实测 ~10× 单次——不可扩展）；pdf.js 逐页文本便宜、能给真标记+真穿插，但牺牲 wasm 的表格/标题质量。无编号 caption 的图退化为页码锚；多栏阅读序不重建（单栏 y 序，与 v1 一致）。
 
@@ -273,7 +273,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-21（追问卡引文高亮 + 可折叠卡片）。同步于 2026-10-20（追问卡跨侧栏关闭持久化：chrome.storage.session 快照/恢复、hidx+指纹重找宿主、锚点路径重放、中断回合收尾）。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-21（追问卡引文高亮 + 可折叠卡片；PDF 自动裁剪图仅作视觉上下文、不可引用）。同步于 2026-10-20（追问卡跨侧栏关闭持久化：chrome.storage.session 快照/恢复、hidx+指纹重找宿主、锚点路径重放、中断回合收尾）。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
