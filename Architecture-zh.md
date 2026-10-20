@@ -67,7 +67,7 @@ background.js（service worker，单一消息路由器）
 | `lib/agent-turn.js` / `lib/image-budget.js` | agent 回合公共层（文本/图片预算/回填） |
 | `lib/prompt-assembly.js` | `CAPABILITY_HINTS_ENTRIES` 单一文本源（渲染契约不分叉） |
 | `lib/storage.js` | chrome.storage.local 包装；全局 history + 会话拆键 |
-| `lib/sidepanel/*` | UI 侧 26 个模块（渲染管线、会话抽屉、追问卡、时间线……见渲染管线页） |
+| `lib/sidepanel/*` | UI 侧 27 个模块（渲染管线、会话抽屉、追问卡、时间线……见渲染管线页） |
 | `lib/content-scripts/*` | MAIN world 站点拦截器 + ISOLATED 划词条；站点知识库 `SITES.md` |
 | `lib/page-extractor.js` 等 | 附加抽取层（reader/dom/full/auto 级联 + 站点 fast-path + PDF/Office/ASR 交接） |
 
@@ -129,7 +129,9 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 **并发审批堆叠（2026-10-15，qoder 现场报告）**：审批/澄清 pending 条目曾按 surface 单槽键控（`pendingApprovals.set(tabId, …)`），且 `showApprovalCard` 开头就 `removeAgentCards()` 清场——同一 surface 的第二个并发审批事件会覆盖第一条（requestId 永久丢失、agent 干等），旧卡从 DOM 消失，还有窄竞态：应答在途时槽位被覆盖，给 A 的「允许」错配到 B 的 requestId 上。桥侧先把自家适配器的审批串行化（agent-bridge v0.9.0——消灭了现实触发点，但那是兼容层不是治本）；browsa 随后治本：每条 pending 按 `agentPendingKey(scope)`（`<tabId|subId>::<seq>`）键控，APPROVAL/CLARIFY chunk 带 `reqKey`，卡片**堆叠**（按 reqKey 去重、插到最后一张卡后保持请求顺序），`APPROVAL_RESPOND`/`CLARIFY_RESPOND` 按 reqKey 精确路由、答成即删（失败则条目与卡片都保留供重试），回合收尾/中止按 scope 清扫，STREAM_PEEK 的 in-flight 分支返回 `pendingAgentCards`——面板重开时流正停在等审批会把未决卡重新挂上，而不是留下一个只能等 idle-stop 收尸的无人可答回合。行为地板：approval-clarify.test.mjs（reqKey 路由/答成删/PEEK 补挂/创建点 pin）+ lib-detail-thread.test.mjs（两事件→两卡→各答各的，变异验证）。
 
-**↑/↓ 召回自有 scope（2026-09-21 用户拍板；ADR-0006）**：卡输入有自己的召回清单（`createInputHistory({storageKey:'subchatInputHistory'})`，模块级、所有卡共享——每张卡各一份空清单会让 ↑ 毫无用处），与主 composer **刻意分离**：卡内 ↑ 只召回追问，绝不召回主聊天发送。`send()` 先 `pushInputHistory(q)` 再 `resetHistoryNav(input)` **然后才清空**——顺序有讲究：reset 会把 pre-nav 草稿写回输入框，反序会把已清空的输入又填上。无草稿持久化（这张召回表是卡片特性唯一的 chrome.storage 写；会话内容仍不落盘）。
+**↑/↓ 召回自有 scope（2026-09-21 用户拍板；ADR-0006）**：卡输入有自己的召回清单（`createInputHistory({storageKey:'subchatInputHistory'})`，模块级、所有卡共享——每张卡各一份空清单会让 ↑ 毫无用处），与主 composer **刻意分离**：卡内 ↑ 只召回追问，绝不召回主聊天发送。`send()` 先 `pushInputHistory(q)` 再 `resetHistoryNav(input)` **然后才清空**——顺序有讲究：reset 会把 pre-nav 草稿写回输入框，反序会把已清空的输入又填上。草稿现在随卡片一起持久化（见下条）；召回表仍是独立的 storage key/scope。
+
+**跨侧栏关闭的持久化（2026-10-20，用户报告「关掉 side panel 再打开追问就没了」）**：关闭侧栏会销毁整个面板文档，卡片此前因此消失。现在卡片状态（引用、显示消息、wire 转录、草稿、高度、宿主指纹、锚点）由 `lib/sidepanel/detail-thread-store.js` 快照进 **`chrome.storage.session`**（key `browsa.detailThreads.v1`，按 subId 一条、上限 12、写入串行化、失败 fail-open）。`restoreDetailThreads()` 在 `renderHistory()` 同步绘制之后按 `hidx` + 宿主 raw 的 FNV 指纹重找气泡（卡片打开时回复还在流式生长则用 `hostPrefix` 兜底），再按 `anchorPath`（子节点索引链）重找段落/`li` 锚点；宿主彻底找不到时卡片留在消息流末尾，不静默丢弃。`renderHistory` 的异步 `renderSafe` 升级会整体替换气泡 innerHTML，`runUpgrade` 因此先记下每张嵌套卡的锚点路径、升级后重新插入。面板卸载时 `pagehide` 先 flush 最新状态并停端口/SW_PING/pacer；恢复出的 `inFlight` 回合按 `stopTurn` 语义用已流式文本收尾并补发 `SUBCHAT_ABORT`（旧后台 run 已没有端口接收 DONE）。删除记录的入口：关闭卡片、宿主消息被删除/重新生成/编辑重发（`closeDetailThreadsIn`）、清空或切换会话（`clearDetailThreads`）。粘贴图的 data URL **刻意不落盘**——一张卡最多可带 8MB 图，而 session 桶只有 10MB，写爆会连累整个 key、连文字线程一起丢。它仍**不是**主历史或已保存会话：只活在当前浏览器会话，浏览器重启即消失。
 
 **图片（2026-09-25）**：粘贴图走共享的 `lib/sidepanel/image-drop.js` 摄取管线，随 SUBCHAT 的 `images` 字段；subchat-handler 按供应商转发——LLM 走同一批 message-builder 构造器（各方言的多模态形状；纯文本输出逐字节不变）、opencode/bridge 直接收 `images`、**squilla 刻意丢弃**（网关合同把粘贴图留在 browsa 侧，与主聊天的 squilla 分支一致）。
 
@@ -269,7 +271,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-20（追问卡跨侧栏关闭持久化：chrome.storage.session 快照/恢复、hidx+指纹重找宿主、锚点路径重放、中断回合收尾）。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
