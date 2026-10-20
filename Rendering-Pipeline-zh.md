@@ -34,6 +34,8 @@
 
 渲染契约（教模型发什么围栏）只有一个文本源：`lib/prompt-assembly.js` 的 `CAPABILITY_HINTS_ENTRIES`——LLM/Hermes 系统通道的 `CAPABILITY_HINTS` 与 agent 首轮的 `AGENT_RENDER_HINT` 都是它的拼装，**不许再出现手抄镜像**（历史上 ```nn 就因镜像漏更新断供一天）。
 
+**回合成本分层（2026-10-20）**：契约分两层下发。`CAPABILITY_HINTS_ALWAYS`（1,647 字符）每回合必带——围栏菜单、通用 Markdown/写作规则、数学记法、图片 URL 禁造；围栏菜单是模型发现活渲染器的唯一途径，写作规则每一条都对应一个真实渲染 bug。渲染细节按家族拆成 `routing` / `mermaid` / `echarts` / `markmap` / `smiles` / `pdb` / `dot` / `article`，`buildRenderHints` 只拼接命中的家族：历史里出现过该家族的围栏就持续命中，否则由最新用户消息的触发词决定。家族按首次出现顺序输出，且只要历史里出现过任何渲染围栏，`routing` 就固定排最前——新家族激活是纯尾部追加，前缀缓存不失效；`article` 没有围栏、永远排最后，掉队只会截尾。实测每回合：闲聊 1.6K、分子 2.3K、柱状图 3.7K、状态机 3.8K、整理成文章 2.6K——旧行为一律 8.0K。agent 通道首轮仍给完整 `AGENT_RENDER_HINT`：它们看不到 ALWAYS 底座，按家族门控会让整个会话断供。/prompt 检视器显示 ALWAYS 底座 + 全部家族，并标注为条件追加。
+
 ## vendor 加载与 CSP（细节见 ADR-0008 / 安全模型页）
 
 - 图表 vendor 懒加载 + 按需预热：`preloadChartVendors()` 只在真的见到围栏时触发（`wantsChartVendors` 嗅探，一次性门控）——无图会话不付 ~7MB 解析。
