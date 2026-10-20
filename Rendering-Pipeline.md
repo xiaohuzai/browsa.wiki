@@ -71,6 +71,16 @@ All fetch/preset failures fail-open: the raw code block is restored and the crea
 
 **Verification-environment lesson (recorded with the CSP patch, see Vendor loading & CSP)**: the first "live run" of the molstar bundle happened in dev-preview — a plain-http page whose default CSP allows eval — and reported zero CSP violations. That claim was WRONG: the extension page CSP (`'wasm-unsafe-eval'` only) trips embind's `new Function` factories, killing the whole IIFE. Only a run inside the REAL extension (`launchPersistentContext --load-extension`) exercises the extension CSP; any vendor swap must pass that gate before ship.
 
+## The code-highlight palette moved into tokens (2026-10-20)
+
+The code block used to be the **one place whose colors came from outside**: GitHub's highlighting palette, as ~15 raw hex values in `sidepanel.css` plus a duplicated `@media (prefers-color-scheme: light)` override block (the whole palette again, in GitHub Light's hues). The panel's own palette (ink-slate + proofreader's red + highlighter gold) lived in `theme.css`'s tokens; the code block lived outside them.
+
+That palette is now `--code-*` tokens in `lib/theme.css` (defined in the dark block, remapped in the light block, like every other token), `sidepanel.css` only references `var(--code-*)`, and the duplicated light-mode block is gone.
+
+**Not a single hue changed.** The palette is the muscle memory users' eyes learned from every other code viewer (red = keyword, blue = string); recoloring it in browsa's own hues could make code *harder* to read — GitHub's set is the de-facto standard precisely because everyone recognizes it. So this was a **structure-only migration**: the zero-visual-change claim was verified byte-for-byte in a real browser (computed style of the literal vs the `var()` is identical, 8 tokens × 2 themes), and every hue is now pinned by a lockstep test — **retuning the code palette has to be deliberate**.
+
+Slots follow the roles the highlight.js classes actually play, not the class names: `--code-symbol` also carries class titles (same hue today), and `--code-addition` is its own slot (a diff "+" line shares a value with `--code-attr` for now, but can be retuned apart later). `.hljs-addition` inside a diff fence needs to override the theme grouping it with `.hljs-type` blue — otherwise a "+" line reads as ordinary code; that diff-scoped override now points at `--code-addition`.
+
 ## Mermaid host responsibilities (2026-10-19, post-pele-evaluation pass)
 
 Obsidian's [pele](https://github.com/obsidianmd/pele) is an independent reimplementation of Mermaid rendering (own parser, layout and visual style; targets Mermaid 12.1 syntax; MIT; zero runtime dependencies). The verdict was **do not swap**: pele's security model is hard-wired to never turn diagram source into HTML labels, while browsa's `MERMAID_LABEL_MATH_RULE` actively teaches the model to write `$$…$$` in node labels and renders it through `window.katex` — swapping engines would delete a product capability. Re-evaluation triggers: pele gains a trusted math/label channel, we deliberately drop in-label math, or it stabilizes for months with a full Obsidian release cycle. Two further reasons against swapping: our error-recovery and local AI-repair validation are anchored to mermaid's parser, and pele's visual language is its own.
