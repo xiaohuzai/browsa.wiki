@@ -34,7 +34,7 @@
 
 渲染契约（教模型发什么围栏）只有一个文本源：`lib/prompt-assembly.js` 的 `CAPABILITY_HINTS_ENTRIES`——LLM/Hermes 系统通道的 `CAPABILITY_HINTS` 与 agent 首轮的 `AGENT_RENDER_HINT` 都是它的拼装，**不许再出现手抄镜像**（历史上 ```nn 就因镜像漏更新断供一天）。
 
-**全量契约每回合下发（2026-10-20）**：同日上线的两段式（`CAPABILITY_HINTS_ALWAYS` + 按家族 `buildRenderHints`）已被撤销——用户报告模型只有被要求画图才画、偶尔整段纯文本；普通问答的契约从 8K 掉到 1.6K，丢掉了「什么内容该用哪种围栏」的指路。现在 `CAPABILITY_HINTS_ENTRIES` 在每次 CHAT/SUBCHAT 回合全量下发（约 9.1K 字符；worker 传 `CAPABILITY_HINTS`），/prompt 检视器原样列出这一整块。负向的「Err on the side of NOT drawing」已删除，换成两条正向契约：`RICH_MARKDOWN_RULE`（默认富 Markdown——标题、加粗、inline code、列表、表格、引用、带语言标签的代码块；短回答可保持纯文本）与 `FIGURE_PROACTIVITY_RULE`（内容本身有结构时主动配围栏图——一张合适的图胜过几张冗余图，真正简单的问题不必硬配）。agent 通道仍在首轮给完整 `AGENT_RENDER_HINT`（只发一次，由 agent 自己的服务端 transcript 记住）。**没有新的用户决定，不得再引入关键词/家族门控**——省下的 token 不值行为回退。
+**全量契约每回合下发（2026-10-20）**：同日上线的两段式（`CAPABILITY_HINTS_ALWAYS` + 按家族 `buildRenderHints`）已被撤销——用户报告模型只有被要求画图才画、偶尔整段纯文本；普通问答的契约从 8K 掉到 1.6K，丢掉了「什么内容该用哪种围栏」的指路。现在 `CAPABILITY_HINTS_ENTRIES` 在每次 CHAT/SUBCHAT 回合全量下发（约 9.4K 字符；worker 传 `CAPABILITY_HINTS`），/prompt 检视器原样列出这一整块。负向的「Err on the side of NOT drawing」已删除，换成两条正向契约：`RICH_MARKDOWN_RULE`（默认富 Markdown——标题、加粗、inline code、列表、表格、引用、带语言标签的代码块；短回答可保持纯文本）与 `FIGURE_PROACTIVITY_RULE`（内容本身有结构时主动配围栏图——一张合适的图胜过几张冗余图，真正简单的问题不必硬配）。2026-10-21 用户报告「文档里的图片引用不上了」后补了第三条：`SOURCE_FIGURE_RULE`——源材料已经带编号图（`[图1]`、`[图2]`…）时，用同一套 `[图N]` 标记引用原图，不要重画同一内容；只有源里没有可用图、或新图能补充源图没有的信息时才生成围栏图。真机 A/B（同一篇文章 + 两张图）：没有这条时回答自己画 Mermaid、`[图N]` 命中 0；加上后同一问题产出 4–6 个 `[图N]` 引用、0 个自绘图，而无附件的问题仍产出 2 个围栏图。agent 通道仍在首轮给完整 `AGENT_RENDER_HINT`（只发一次，由 agent 自己的服务端 transcript 记住）。**没有新的用户决定，不得再引入关键词/家族门控**——省下的 token 不值行为回退。
 
 ## vendor 加载与 CSP（细节见 ADR-0008 / 安全模型页）
 
@@ -141,7 +141,7 @@ Tests: `lib-render.test.mjs`（方向/白名单/错误分型/标点断行/锚定
 
 ---
 
-> 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-10-19（mermaid 宿主责任借鉴批）。
+> 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-10-21（源文档图片引用规则）。同步于 2026-10-19（mermaid 宿主责任借鉴批）。
 
 >
 > 相关页：[安全模型](Security-Model-zh) · [架构](Architecture-zh) · [设计决策](Design-Decisions-zh)
