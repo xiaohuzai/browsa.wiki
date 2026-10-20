@@ -175,6 +175,22 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 **reader 模式的库注入不再 eval。** `ensureReadabilityInjected` 原来在被注入函数里 `fetch` + 间接 `eval`，而这受**页面**的 `script-src` 约束；没有 `unsafe-eval` 的站点（GitHub 等）会抛错，reader/auto 于是静默退化成 DOM-tree 抓取。现在改用 `chrome.scripting.executeScript({ files })` 注入 vendor bundle——页面 CSP 管不到——并有源码 pin 防回退。
 
+## 2026-10-20 UI/UX 视觉审计（截图驱动）
+
+这一轮不是「换皮」，是**把真实面板渲染出来逐帧找问题**：Chrome 无头渲染 dev-preview 的侧栏，420px 窄栏取多滚动位截图，再用 DOM 几何断言核对每一条结论。发现的全是真缺陷，不是审美偏好。
+
+**大纲侧栏压在正文上。** 对话大纲（outline rail）的刻度是一条**浮在内容列右侧**的绝对定位条，窄栏下最后一行文字的最后一个字正好落在刻度上——截图里能直接看见。修法不是「把刻度挪开一点」：消息列右侧留出 20px **装订线槽**（`padding-right`），rail 用负 margin 伸进槽里，于是刻度画在页边而不是字上。实测重叠数从若干降到 0（对每个刻度矩形与每段文字矩形做相交判定）。改右 padding 必须同步改 rail 的负 margin，否则刻度立刻回到字上。
+
+**化学结构图上方的巨大空白。** RDKit 把结构**居中**放进你给它的画布里，从不缩放去填满。酯化反应式被要求画进 389×280 的画布，四个片段横排只占约 69px——上下各空 190px，气泡里就是一个高瘦的空盒子。现在 `render.js` 的 `tightenSvgViewBox(svgEl)` 在 SVG 入文档后按子元素 bbox 裁 viewBox（背景 `<rect>` 不是墨迹，必须跳过），**width/height 属性要同步改**：它们承载 `height:auto` 解析用的内在比例，不改就还是旧高度。实测 280px → 69px。失败开放：无 getBBox（jsdom）/退化框/本来就紧 → 原样不动。
+
+**Mol\* 的嵌入 chrome 是块白板。** `molstar.css` 把浅色调色板写死了（`.msp-plugin`/`.msp-sequence` 都是 `#eeece7`，残基字母是深棕 `#332b1f`），在暗色面板里就是一块贴上来的白板，残基字母还几乎看不见。覆盖写法固定为 **`.pdb-viewer .msp-plugin X`（三级）**：vendor 规则是两级，同级时 molstar.css 赢——它是运行时追加进 `<head>` 的，排在 `sidepanel.css` 之后。3D 视口底色不再硬编码 black/white，改读 `--bg-2` 令牌。
+
+**层级与焦点。** 快捷操作条原本撑满宽度、45% 是空的（比对话本身还抢眼）→ 改成抱住药丸的胶囊；顶栏的模型选择器原本是只带边框的填充盒子、比 wordmark 还重 → 改成幽灵控件；输入框聚焦时是满饱和橙色描边（全屏最扎眼的东西）→ 改成中性边框 + 柔和光晕。焦点此前有三套（全局光环、金色描边、金色 outline）→ 统一成 `--focus-ring` 令牌 + High Contrast 兜底（forced-colors 会剥掉 box-shadow，没有兜底等于键盘用户没有焦点指示），文本框单独一套并与设置页对齐。
+
+**z-index 阶梯。** 层级此前是随手写的数字，藏着两处事故：截图裁剪弹窗（模态）与抽屉同层；确认弹窗在 toast 之下（toast 会盖住用户正在回答的对话框）。现在层级全部走 `theme.css` 的 `--z-*` 阶梯，CSS 里不再允许裸数字。
+
+**设置页页眉的「缝线」。** 那条虚线规则的注释说它呼应侧栏的 Margin Rail——而那个 Rail 早在 2026-09-23 就被删了（读起来像一条莫名其妙的竖线），回声比它的原型活得久。已改成普通发丝线，与侧栏顶栏一致。
+
 ## 实现细节（2026-10-17 自 AGENTS.md 下沉）
 
 > 这一节承接 AGENTS.md 里原本内联的机制与事故叙事；AGENTS.md 现只保留裁决卡与本节指针。源文列为节号以便追溯。
@@ -216,7 +232,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
