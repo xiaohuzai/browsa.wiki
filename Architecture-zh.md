@@ -143,6 +143,12 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 **引用公式的提取与渲染（2026-09-26，用户报告）**：选区文本抓取从 `sel.toString()` 换成 math-copy.js 的 `selectionTextWithMath(sel)`——公式（含只盖到一部分、在公式内部起止的拖拽）吸附为整体并序列化成 LaTeX；`sel.toString()` 对公式拿到的是 MathML 逐记号换行的碎片，而这堆碎片**既是引用块的显示源、也是 SUBCHAT 的模型上下文**。没碰到公式时逐字等于 `toString()`。引用块挂载后跑 render.js 的 `renderMathInPlainText(quoteEl)`——刻意不走 renderSafe（全量 Markdown 会把引用里的普通文本再解释一遍）；delimiters 只认自家提取产物、落单 `$` 不动（成对字面 `$` 的假阳性理论存在，接受）。内核 `mathifiedSelectionFragment` 与复制路径共享，且对 range 的**克隆**做 expand——旧复制路径直接 expand 活动选区，复制半个公式会让用户的可见选区跳变。
 
+## 2026-10-21 发布前审计（0.44.3 → main）
+
+这轮把已发布 0.44.3 到 main 的全部差异逐块审了一遍，修掉了一批单元测试看不见的失败。承重不变量：**活着的聊天回合永远不会被 GC**（agent 工具调用与等待审批的回合超过 10 分钟是常态），且所有权在 `finally` 里、per-tab map 被清理**之前**取快照（`ownsAtEnd` + per-tab `streamEpoch`）——正常长回合照常发 DONE，被新回合取代的旧回合在 persist 窗口里也不会把 DONE 推进新端口。行式 SSE reader 的 `TextDecoder` 改为每次调用新建（模块级共享会在并发 bridge/opencode 流之间泄漏未完成的多字节字符）。DNR 媒体规则只在浏览器启动/安装、或最后一个侧栏断开时清扫——**不再每次 SW 唤醒都扫**，那会删掉正在下载的 ASR 规则；`xiaoyuzhou` 不映射 rule id，`finally` 也不会再误删 B 站规则。X syndication 兜底恢复 `x.com`/`twitter.com` 的 host 门：任意 `/status/<数字>` 页面此前可能附上一条真实推文。
+
+追问卡持久化现在有 sticky `closed` 标记 + Web Locks 跨文档写锁；`hidx` 缺失时按文本/前缀找回流式中途开的卡；孤儿卡不会被塞进无关回复；异步重渲期间被关闭的卡不会被重新插回。会话抽屉把「点击当前 active 会话」变成 no-op；排队追问落 `storage.session`，切会话时清空；抽屉 ↑/↓ 幂等且绑可聚焦的 row body。渲染侧：Mermaid 12 固定**顶层** `layout:'dagre'`（写进 `flowchart` 会被静默忽略）；表格单元格里的显示公式保持内联（只数公式之外的管道符）；Anthropic usage 合并 `message_start` 与 `message_delta`。存储侧：全 pinned 驱逐不删除本次保存的会话；恢复出的孤儿回合不再借用当前会话的 Agent 身份。
+
 ## 抽取前清理：两次把门焊死的事故
 
 `preExtractCleanup`（概念审自 firecrawl 的页内 actions 系统——其实现整个活在远端 Playwright 服务里，browsa 从零重写）是主抽取前注入的 async MAIN-world 函数，3.5 秒硬预算、四个步骤：(1) 关 cookie/同意横幅；(2) 展开折叠的「阅读全文」；(3) 滚到底等懒加载内容；(4) 还原虚拟化信息流条目。一切失败模式都 fail-open 回既有抽取行为——绝不制造新的卡死态。
