@@ -5,7 +5,7 @@
 助手气泡的 Markdown → 可信 HTML 全链路在 `lib/sidepanel/render.js`。**顺序不可换**：
 
 1. `fixCjkEmphasisSpacing`（CJK 邻接 `**` 补丁——字符类刻意镜像 marked 的断句规则：标点 = `\p{P}∪\p{S}`，邻接 = 任意字母数字）
-2. 抽取 `<think>` 块 → 占位符
+2. 抽取 `<think>` 块 → 占位符（推理过程里的公式也进**同一批**数学渲染——2026-10-21 审计；此前保持字面文本）
 3. 抽取块级公式 `$$…$$` / `\[…\]`
 4. 抽取行内公式 `$…$` / `\(…\)`——**两道守卫**：
    - `\\` 和 `\$` 这两个 Markdown 转义先被原样消费（`\$8K` 是字面美元，2026-09-30 MRR 表格报告）；
@@ -28,7 +28,23 @@
 | ```markmap | `renderMarkmap` | markmap lib+view | 必须 `pre.replaceWith(wrapper)` **先于** `Markmap.create()`（布局要量文本）；`mm.rescale()` 是相对倍率，缩放走 `_markmapZoomBy` 绝对换算 |
 | ```smiles | `renderSmiles` | RDKit MinimalLib WASM | `get_mol`/`get_rxn`；**RDKit 兼任校验器**（化学不可能 → 显式错误条 + 保留原文）；描述符行（MW/logP/TPSA…）；暗色重描墨色但**保 CPK 杂原子色**（化学语义，禁 CSS 反色） |
 | ```pdb | `renderPdb` | Mol*（RAW 拷贝 IIFE） | `parsePdbBlock` 分类：RCSB ID / AlphaFold `AF-…-F1`（经 API 解析当前版本）/ 内联坐标；`applyPreset` 的 representation id 必须走 `representationPreset` 参数；WebGL 上下文有全局 Set 跟踪并 dispose（浏览器 ~16 个上限） |
-| ```dot | `renderDot` | @viz-js/viz（WASM 内联 base64） | 默认黑墨重映射 + 对比度救援；无效 DOT → 错误条 + 保留原文（无 AI 修复）；模型契约：`ID [label="…"]` 才合法 |
+| ```dot | `renderDot` | @viz-js/viz（WASM 内联 base64） | 默认黑墨重映射 + 对比度救援；无效 DOT → 错误条 + 保留原文（无 AI 修复）；模型契约：`ID [label="…"]` 才合法；标签公式（`_x`/`^{…}`、成对 `$…$`）→ SVG tspan |
+
+**DOT 标签公式（2026-10-21，用户报告）**：Graphviz 没有数学模式——`n×d_k` 会把下划线原样画出来，`QK^{T}` 会露出花括号。`dotMathParts`/`applyDotMathText`（纯函数，导出供测试）改写 `g.node text, g.edge text`：`_x`/`_{…}`/`^x`/`^{…}` 变成 `<tspan baseline-shift="sub|super" font-size="70%">`，成对 `$…$` 被剥掉，常见 LaTeX 算术/希腊字母映射成 Unicode（`\times`、`\cdot`、`\sqrt{…}`、`\frac{a}{b}` → `(a)/(b)`、`\alpha`、`\infty`、`\leq`、`\to`…）。Graphviz 是按字面（更宽的）文本量的节点框，所以转换只会让标签变窄——盒子永不裁字，不含脚标的标签逐字节不动。prompt 的 DOT 规则同步教这种写法（`label="QK^{T}\nn×d_k"`），新回复不必依赖后处理兜底。
+
+**所有富文本面的公式渲染（2026-10-21 审计，用户问「其他富文本渲染还有可能公式不能正常渲染吗」）**：每个面的数学通道不同，审计时有三处是静默坏的。
+
+| 面 | 数学通道 | 状态 |
+|---|---|---|
+| 正文 / 标题 / 列表 / 表格单元格 / 引用 | `renderSafe` 的 KaTeX → MathML（代码围栏与 inline code 刻意逐字） | 正常 |
+| 思考块（`<think>`） | 同一套扫描 + 同一批渲染，消毒后 `restoreMath` 回填 | 2026-10-21 修（此前 `$…$` 是字面文本） |
+| markmap | markmap-lib 自带 KaTeX，只保留 MathML 分支 | 已修：`stripMarkmapKatexHtml(root)` 在 `Markmap.create` **之前**删掉 `.katex-html` 与 `<annotation>`（扩展不装 katex.css，HTML 分支是未排版副本，annotation 的 LaTeX 会泄漏成可见文字） |
+| mermaid | 纯文本：渲染前把 `$$…$$` 转 Unicode | **边界不是缺陷**：`sanitizeMermaidSvg` 为安全把所有 foreignObject 压平成文本，KaTeX 不可能存活；`mermaidMathToText` 转成 dₖ/QKᵀ/√/×，prompt 改教 Unicode、不再教 `$$` |
+| ECharts | 纯文本：`sanitizeEchartsText` 把 math-ish `$…$` 转 Unicode | 已修/兜底；canvas 没有数学渲染器，`$5 到 $10` 这类货币对原样保留 |
+| DOT | `_x`/`^{…}` → SVG `<tspan>`（`applyDotMathText`） | 2026-10-21 修 |
+| 用户气泡 | 无——`renderUserContent` 刻意逐字 | 既有裁决（用户的 `$` 可能是价格） |
+
+审计得出的规则：**绝不为了公式渲染去削弱消毒器**。mermaid 保留「压平成文本」的安全边界，代价是公式只做 Unicode 而不是真排版。
 
 **挂载后文本贴合（2026-10-07）**：每张 mermaid/dot SVG 挂载后跑 `fitSvgShapesToText`——布局期度量系统性低估 CJK（viz-js WASM 字体表约 0.86em/字 vs 真实 1.0em/字；mermaid timeline 盒宽硬编码），叶子节点形状按浏览器真实度量撑到包住文本（getBBox/getCTM，仅接受平移+等比缩放矩阵）。规则性 fail-open：集群/边（多形状组）跳过、只放大不缩小、增幅 2× 封顶、旋转矩阵放弃、无 getBBox（jsdom）整段跳过。
 

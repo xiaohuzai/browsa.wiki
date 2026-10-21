@@ -5,7 +5,7 @@
 The Markdown → trusted-HTML pipeline for assistant bubbles lives in `lib/sidepanel/render.js`. **The order of operations is load-bearing**:
 
 1. `fixCjkEmphasisSpacing` (the CJK-adjacency `**` patch — its character classes deliberately mirror marked's flanking rules: punctuation = `\p{P}∪\p{S}`, neighbors = any letter/digit)
-2. Extract `<think>` blocks → placeholders
+2. Extract `<think>` blocks → placeholders (formulas inside the reasoning trace are extracted into the SAME math batch — 2026-10-21 audit; they used to stay literal)
 3. Extract block math `$$…$$` / `\[…\]`
 4. Extract inline math `$…$` / `\(…\)` — **two guards**:
    - the markdown escapes `\\` and `\$` are consumed verbatim first (`\$8K` is a literal dollar — 2026-09-30 MRR-table report);
@@ -28,7 +28,23 @@ The Markdown → trusted-HTML pipeline for assistant bubbles lives in `lib/sidep
 | ```markmap | `renderMarkmap` | markmap lib+view | `pre.replaceWith(wrapper)` BEFORE `Markmap.create()` (layout measures text); `mm.rescale()` is a RELATIVE multiplier — zoom goes through `_markmapZoomBy`'s absolute conversion |
 | ```smiles | `renderSmiles` | RDKit MinimalLib WASM | `get_mol`/`get_rxn`; RDKit doubles as the validator (chemically impossible → explicit error note, raw block kept); descriptor line (MW/logP/TPSA…); dark mode re-inks strokes but KEEPS CPK heteroatom colors (chemistry semantics — never CSS-invert) |
 | ```pdb | `renderPdb` | Mol* (RAW-copied IIFE) | `parsePdbBlock` classifies: RCSB ID / AlphaFold `AF-…-F1` (current model resolved via API) / inline coordinates; the representation preset must ride `representationPreset`; live viewers tracked and disposed (browsers cap ~16 WebGL contexts) |
-| ```dot | `renderDot` | @viz-js/viz (base64-inlined WASM) | default-black ink remap + contrast rescue; invalid DOT → error note + raw code kept (no AI repair); model contract: `ID [label="…"]` only |
+| ```dot | `renderDot` | @viz-js/viz (base64-inlined WASM) | default-black ink remap + contrast rescue; invalid DOT → error note + raw code kept (no AI repair); model contract: `ID [label="…"]` only; label math (`_x`/`^{…}`, paired `$…$`) → SVG tspans |
+
+**DOT label math (2026-10-21, user report)**: Graphviz has no math mode — a label like `n×d_k` printed the underscore literally (and `QK^{T}` printed braces). `dotMathParts`/`applyDotMathText` (pure, exported) rewrite `g.node text, g.edge text`: `_x`/`_{…}`/`^x`/`^{…}` become `<tspan baseline-shift="sub|super" font-size="70%">`, paired `$…$` is stripped, and the common LaTeX arithmetic/Greek commands map to Unicode (`\times`, `\cdot`, `\sqrt{…}`, `\frac{a}{b}` → `(a)/(b)`, `\alpha`, `\infty`, `\leq`, `\to`…). Graphviz sized each node from the literal (wider) text, so conversion only shrinks the label — boxes never clip, and script-free labels are left byte-identical. The prompt's DOT rule teaches the same form (`label="QK^{T}\nn×d_k"`) so new replies do not rely on the post-processing path.
+
+**Math across every rich-text surface (2026-10-21 audit, user question "can formulas fail in the other renderers too?")**: each surface has a different math channel, and three of them were silently broken.
+
+| Surface | Math channel | State |
+|---|---|---|
+| Prose / headings / lists / table cells / blockquotes | KaTeX → MathML via `renderSafe` (code spans and fences deliberately verbatim) | works |
+| Thinking (`<think>`) | same scanner + same batch, restored after sanitize (`restoreMath`) | fixed 2026-10-21 (was literal `$…$`) |
+| markmap | markmap-lib's bundled KaTeX, MathML branch only | fixed: `stripMarkmapKatexHtml(root)` removes `.katex-html` + `<annotation>` BEFORE `Markmap.create` (no katex.css in this extension, so the HTML branch was an unstyled duplicate and the annotation LaTeX leaked as text) |
+| mermaid | plain text: `$$…$$` → Unicode before render | boundary, not a defect: `sanitizeMermaidSvg` flattens every foreignObject to text for security, so KaTeX cannot survive; `mermaidMathToText` converts to dₖ/QKᵀ/√/× and the prompt teaches Unicode instead of `$$` |
+| ECharts | plain text: math-ish `$…$` → Unicode in `sanitizeEchartsText` | fixed/fallback; canvas has no math renderer, currency pairs (`$5 到 $10`) are left alone |
+| DOT | `_x`/`^{…}` → SVG `<tspan>` (`applyDotMathText`) | fixed 2026-10-21 |
+| User bubbles | none — `renderUserContent` is deliberately verbatim | by design (a user's `$` may be money) |
+
+The rule that fell out of the audit: **never weaken a sanitizer to buy math rendering**. Mermaid keeps its text-flattening boundary; the trade is Unicode formulas rather than real typesetting.
 
 **Post-mount text-fit (2026-10-07)**: `fitSvgShapesToText` runs on every mermaid/dot SVG right after insertion — layout-time metrics systematically undershoot CJK (viz-js's WASM font tables estimate ~0.86em/char vs the real 1.0em/char; mermaid timeline hardcodes its box width), so leaf node shapes are grown to the browser-measured text extents (getBBox/getCTM, translate + uniform-scale matrices only). Fail-open by construction: clusters/edges (multi-shape groups) skipped, grow-only, growth capped at 2×, rotated matrices rejected, no getBBox (jsdom) → whole pass no-ops.
 
