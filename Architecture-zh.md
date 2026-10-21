@@ -109,9 +109,9 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 渲染：每页只渲一次 `FIGURE_RENDER_WIDTH=1000px`（scale 上限 2×、白底填充——PDF 没有背景，透明页在 JPEG 里会黑底黑线）；bbox <2% 页面积跳过（装饰件），≥60% 或裁剪退化（<20px——错误的 bbox）转整页兜底；每张图长边压到 `FIGURE_MAX_LONG_EDGE=1568px`（视觉 token 成本随分辨率走，且图从历史每轮重发——上限跨会话复利）。每次调用换新字节缓冲——pdf.js 会 detach 传入的缓冲。
 
-**截图条目仍与 ATTACH_SCREENSHOT_CONFIRM 同构，但 PDF 条目回到纯文本（2026-10-21 用户方向）**：PDF 图区域是自动检测/裁剪的，crop↔caption 对应经常出错，因此 browsa 不再提取或附带这些图——`attachPdfPending` 调 `extractPdfContent` 时不传 `extractFigures`，`ATTACH_PDF_CONFIRM` 忽略旧 sidepanel 传来的 `figureImages`，条目保持纯 `pageContext` 字符串。模型基于解析文本自行画图。`extractPdfContent({extractFigures:true})` 与单测保留，但 attach 管线不用。网页文章/站点配图与视频关键帧保留可靠的 `[图N]` 契约。旧 PDF 条目可能仍带图片块（历史逐字）；`figuresBeforeEntry` 给这些 URL 数组挂非枚举 `pdf` 标记，`decorateFigureRefs` 拒绝内联渲染——改动前的附件也不会再显示错图。`parseFigureLabels` 兼容旧的编号 `## Figures` 与过渡期的无编号格式（历史压缩用）。Hermes 对旧条目经 `buildRunsConversationHistory` 转 `input_image`；非视觉后端无视之。`maybeSummarizeAttachment` 重写保留既有 `image_url` 块；新 PDF 条目没有块。
+**存储形状与 ATTACH_SCREENSHOT_CONFIRM 完全同构**：`## Figures` 小节按序列 caption 进 `finalText`；条目 `content` 变 `[{type:'text'}, …{type:'image_url'}]`，图像块顺序=图节顺序（caption↔图配对保住）；空/缺图保持纯字符串形状、历史保持均匀。Hermes 经 `buildRunsConversationHistory` 转 `input_image` 拿到图；非视觉后端无视之。`maybeSummarizeAttachment` 的重写保留既有 `image_url` 块（`[{text: 压缩体}, …原块]`）——若摘要把 caption 压掉，条目退化为「压缩正文 + 按序无标签图」，仍不劣于纯文本 PDF。**2026-10-21 最终裁决：PDF 与博客同构**——PDF 图照常提取、附带，并用 `[图N]` 引用；自动裁剪出错是**检测质量问题，正向修**（bbox/caption 配准），不要靠删掉引用契约绕过。`parseFigureLabels` 额外兼容短暂过渡期的 `## Attached PDF figures` 无编号格式，窗口内产生的历史条目仍能压缩。
 
-**PDF 抽图已不再接入（2026-10-21）**：旧的 caption 锚定中道路线对附件已作废——`attachPdfPending` 不再请求图、`ATTACH_PDF_CONFIRM` 忽略图。文本路径仍没有页边界、也不重建多栏阅读序（单栏 y 序，与 v1 一致），这些仍是已知边界。
+**已知边界（刻意的中道路线）**：caption 锚定在**没有页边界**的前提下给出图↔文对应——wasm `processPdf()` 返回**一整块**无页边界的 markdown（`\n\n` 与段落换行不可区分；用 2 页 fixture 探针实证），逐页抽取（`processPdf(bytes, {pages:[i]})`）每次重解析整个 PDF（实测 ~10× 单次——不可扩展）；pdf.js 逐页文本便宜、能给真标记+真穿插，但牺牲 wasm 的表格/标题质量。无编号 caption 的图退化为页码锚；多栏阅读序不重建（单栏 y 序，与 v1 一致）。
 
 测试：`test/lib-pdf-extractor-figures.test.mjs`（合成 fn/text 数组上的纯函数矩阵；save/restore 用例能区分前乘/后乘约定，回退即红）+ `attach-pdf-confirm`（存储形状、裸字符串归一、图过摘要存活）；真实渲染路径需要浏览器（注入 `opts._extractFigures` 测试缝）。⚠ `FIGURE_TIMEOUT_MS=90_000` 的定时器必须在 `finally` 里清——悬着的 90s 定时器会挂住 Node 测试跑者。
 
@@ -273,7 +273,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 ---
 
-> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-21（追问卡引文高亮 + 可折叠卡片；PDF 自动裁剪图仅作视觉上下文、不可引用）。同步于 2026-10-20（追问卡跨侧栏关闭持久化：chrome.storage.session 快照/恢复、hidx+指纹重找宿主、锚点路径重放、中断回合收尾）。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
+> 源头：AGENTS.md「Message flow」「Port lifecycle」「MV3 service worker gotchas」「Background streams across session switches」「Durable in-flight turn record」「Optimization sweep rulings」等节；CONTEXT.md 词汇表。同步于 2026-10-21（追问卡引文高亮 + 可折叠卡片）。同步于 2026-10-20（追问卡跨侧栏关闭持久化：chrome.storage.session 快照/恢复、hidx+指纹重找宿主、锚点路径重放、中断回合收尾）。同步于 2026-10-20（UI/UX 视觉审计：大纲侧栏装订线槽、RDKit viewBox 裁剪、Mol* chrome 主题化、焦点/z-index 统一）。同步于 2026-10-17（全库优化审计：按回合状态归属、SSE reader 生命周期、行式 SSE 传输单点、site-common relay、存储 session 索引、站点缓存按 host、孤儿回合重建、CSP/WAR/打包加固、reader 注入去 eval）。
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
