@@ -31,7 +31,7 @@ La forma de la petición por proveedor se reconstruye cuatro veces en el chat pr
 | Hermes | `/v1/runs` | del lado del servidor (sessionId en storage); las partes del turno actual usan `text`/`image_url` canónicos, `conversation_history` es solo de cadenas (422 en la capa estricta, verificado 2026-09-24) |
 | OpenCode | `opencode serve` HTTP | del lado del servidor; puerto aleatorio por defecto → se recomienda un `--port` fijo |
 | OpenSquilla | gateway local `ws://…/ws` | una sesión de gateway por conversación; los adjuntos de >60K caracteres se suben como documento `page-context.md`; allowlist de orígenes — ver Security Model |
-| Agent Bridge | daemon local `@xiaohuzai/agent-bridge` | adapta codex/claude/pi/gemini tras un único protocolo HTTP; los logins de suscripción funcionan como fuentes de modelos |
+| Agent Bridge | daemon local `@xiaohuzai/agent-bridge` | adapta codex/claude/pi/gemini tras un único protocolo HTTP (además de **zcode** — el adaptador headless CLI del daemon; consulta el original en inglés/chino); los logins de suscripción funcionan como fuentes de modelos |
 
 La capa compartida `lib/agent-turn.js`: un turno de agente envía SOLO el turno actual del usuario + el run final de page-context (la transcripción vive del lado del servidor; el historial nunca se reenvía). Las imágenes pasan por `pickTurnImages` (≤8 imágenes / presupuesto de URLs de ≤3MiB; las compuertas en el adjunto y en el envío se reflejan mutuamente). Cambiar a un proveedor de agente a mitad de conversación ofrece 「带上当前对话继续」(continuar con la conversación actual) = un `backfill` de un solo uso (transcripción en texto plano, tope de cola de 200K caracteres).
 

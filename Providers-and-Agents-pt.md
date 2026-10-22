@@ -31,7 +31,7 @@ A forma da requisição por provedor é reconstruída quatro vezes no chat princ
 | Hermes | `/v1/runs` | do lado do servidor (sessionId no storage); as parts do turno atual usam `text`/`image_url` canônicos, `conversation_history` é apenas strings (422 da strict layer, verificado 2026-09-24) |
 | OpenCode | `opencode serve` HTTP | do lado do servidor; porta aleatória por padrão → recomende `--port` fixa |
 | OpenSquilla | gateway local `ws://…/ws` | uma sessão de gateway por conversa; anexos de >60K caracteres sobem como um documento `page-context.md`; allowlist de origem — veja o Modelo de segurança |
-| Agent Bridge | daemon local `@xiaohuzai/agent-bridge` | adapta codex/claude/pi/gemini atrás de um único protocolo HTTP; logins de assinatura funcionam como fontes de modelo |
+| Agent Bridge | daemon local `@xiaohuzai/agent-bridge` | adapta codex/claude/pi/gemini atrás de um único protocolo HTTP (além de **zcode** — o adaptador headless CLI do daemon; veja o original em inglês/chinês); logins de assinatura funcionam como fontes de modelo |
 
 A camada compartilhada `lib/agent-turn.js`: um turno de agente envia APENAS o turno atual do usuário + a run de page-context final (a transcrição vive do lado do servidor; o histórico nunca é reenviado). Imagens passam por `pickTurnImages` (≤8 imagens / orçamento de URL de ≤3MiB; os gates no anexo e no envio se espelham). Trocar para um provedor de agente no meio da conversa oferece 「带上当前对话继续」= um `backfill` de uso único (transcrição em texto puro, teto de cauda de 200K caracteres).
 

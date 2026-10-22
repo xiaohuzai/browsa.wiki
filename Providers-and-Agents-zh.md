@@ -31,7 +31,7 @@
 | Hermes | `/v1/runs` | 服务端会话（storage 持 sessionId）；当前轮部件用规范 `text`/`image_url`，`conversation_history` 一律字符串（严格层 422 实锤，2026-09-24） |
 | OpenCode | `opencode serve` HTTP | 服务端会话；随机端口 → 推荐固定 `--port` |
 | OpenSquilla | 本地网关 `ws://…/ws` | 每对话一个网关会话（`webchat` 种类——app 侧边栏隐藏 cli 类会话，webchat 才可见、可接力）；超 6 万字符附件变 `page-context.md` 文档上传；origin 白名单见安全模型页 |
-| Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi/gemini/dsh 适配统一 HTTP 协议；订阅登录即可当模型源（gemini 为 Google 登录，dsh 为 DeepSeek API key——端到端已验证；仅桌面账号登录跑不通 CLI 侧回合）。**workbuddy 已于 2026-10-15 整体移除**（WorkBuddy AI 桌面 5.7.6 删除了适配器依赖的常驻 ACP 网关，用户裁定：闭源无开放 API 的 agent 不稳定，不再追内部面） |
+| Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi/gemini/dsh 适配统一 HTTP 协议（外加 **zcode**——桥的 headless CLI 适配器，见下文「Headless agent」）；订阅登录即可当模型源（gemini 为 Google 登录，dsh 为 DeepSeek API key——端到端已验证；仅桌面账号登录跑不通 CLI 侧回合）。**workbuddy 已于 2026-10-15 整体移除**（WorkBuddy AI 桌面 5.7.6 删除了适配器依赖的常驻 ACP 网关，用户裁定：闭源无开放 API 的 agent 不稳定，不再追内部面） |
 
 公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
 
@@ -96,6 +96,18 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 **narration-leak 修复（2026-10-06）**：codex 在工具调用前会解说，transcript 里那些条目标 `phase:"commentary"`；桥以 SSE `note` 事件露出，`bridgeStream` 把它们路由到工具进度面（💬 行 → steps 折叠）。陷阱在于：朴素的客户端直接拼接 delta，直播的解说就混进了回复正文。`done.full` 只携带 agent 的**最终**消息、**权威高于**客户端 delta 拼接——bridge-client.test.mjs 钉住。
 
 **历史**：本方案取代 2026-09-05 删除的 NM-shim 路线（workbuddy/codex 的 Native-Messaging host manifest）——终端命令（`npm i -g` + `agent-bridge serve`）比 NM manifest 好分发，Chrome/Edge 表现一致，且能在浏览器重启后存活。browsa 侧全部 agent 管线克隆自 opencode 集成（chat-handler 分支 + 静默续写/改写二段、per-thread subchat 表、attach-summarizer 早退、`kind:'bridge'` 审批中继、清历史时抹会话）。
+
+## Headless agent：ZCode（2026-10-21/22，agent-bridge ≥0.12.0）
+
+ZCode 是闭源桌面 agent，**没有 ACP**。它的机器面只有 headless `-p`、app-server 与 TUI 三条（`app-server`/`agent-server` 两个取值 dispatch 到同一个 stdin/stdout 传输——bundle 里不存在任何 TCP listener）。桥为此加了第三种适配器种类 `headless`：`adapters/headless-cli.mjs` 加 registry 里的一条 per-agent profile（`kind: 'headless'`，argv 模板 + 事件解析器）。这**刻意不是** browsa 侧的集成——browsa 仍然只对本地桥说中立的 v1 wire 协议，和 codex/claude/pi/gemini/dsh 完全一样，扩展里没有任何 zcode 专属代码路径。更早的原生适配器（`adapters/zcode-server.mjs`，骑桌面端的 stdio server）保持搁置：桥 spawn 的 server 会先注册 provider、然后在回合开始丢弃客户端（"ZCode Protocol client is disposed"），2026-10-21 重新实测过。
+
+**机制。** 每回合一个进程：`zcode -p … --output-format stream-json`（全新 prompt 会带上 CLI 自己约 28K token 的系统提示），其 JSONL 流映射成 v1 的 `start` / `delta` / `tool` / `usage` / `done`；会话靠 `sessionId` + `--resume` 续（`--resume` 同时跳过模型解析，沿用该会话原本的模型）。`note {kind:'model'}` 事件报告 CLI 实际解析出的模型（取自 `turn.started.intent.modelSelection`，唯一可信来源）；桥不传模型、也传不了。**跑哪个模型完全由 ZCode 自己的供应商排序决定**（`providerOrder` 第一家 provider → 它的 `modelOrder` 首项）；`defaultModelSelection` 在 `-p` 路径上被忽略，账号订阅类 provider 永远不会被自动选中——没有可见的自定义供应商时 `zcode -p` 报 `Select a model before sending a message`。
+
+**`mode` 是唯一的权限闸。** CLI 自己 `-p` 的默认是 yolo，所以由桥的 entry 字段决定：`edit`（默认——自动应用改动）、`plan`（只读）、`guarded`（yolo 但在危险 shell 命令前暂停——headless 下是**拒绝**而不是卡住）、`yolo`；`build` 是 headless 下唯一别用的，因为它等一个没人能点的审批。图片降级为文本说明——CLI 只接受本地文件的 `--attach`，桥从不往磁盘写用户图片。
+
+**CLI 定位**：entry 的 `command`（非默认值时）> `ZCODE_CLI` > PATH 上的 `zcode` > 桌面版自带 CLI 自动发现（Linux `~/.zcode/server/bin/zcode`；macOS/Windows 用 app 自己的 node 运行时执行 `resources/glm/zcode.cjs`）。零配置是受支持的路径。这条路线暴露并在桥里修掉的两个真机 bug（PR #105/#110）：builtin/personal 两条 provider 配置路径必须**成对**提供，否则 CLI 降级打印 "ZCode Built-in missing"；以及 macOS 上每条命令都弹 Terminal 窗口，直到桥改用自己验过的 node 运行 CLI。2026-10-22 审计最终选它而不是 Orca 式 TUI 屏幕解析——实机抓到的协议事实是耐久的，屏幕像素不是。
+
+**文档覆盖**：browsa README（zh/en 权威，五语 best-effort）、落地页（七语）、guide 的 provider 页（zh/en），以及桥自己的 README/docs/agents/site。
 
 ## 实现细节（2026-10-17 自 AGENTS.md 下沉）
 

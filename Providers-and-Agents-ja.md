@@ -31,7 +31,7 @@
 | Hermes | `/v1/runs` | サーバ側（sessionId をストレージに保存）。現ターンのパートは正規の `text`/`image_url` を使い、`conversation_history` は文字列のみ（strict 層の 422、2026-09-24 検証済み） |
 | OpenCode | `opencode serve` HTTP | サーバ側。デフォルトはランダムポート → 固定 `--port` を推奨 |
 | OpenSquilla | ローカルゲートウェイ `ws://…/ws` | 会話毎に 1 ゲートウェイセッション。6 万文字超の添付は `page-context.md` ドキュメントとしてアップロード。オリジン許可リスト — セキュリティモデル参照 |
-| Agent Bridge | `@xiaohuzai/agent-bridge` ローカルデーモン | 1 つの HTTP プロトコルの背後で codex/claude/pi/gemini をアダプト。サブスクリプションのログインがモデルソースとして機能 |
+| Agent Bridge | `@xiaohuzai/agent-bridge` ローカルデーモン | 1 つの HTTP プロトコルの背後で codex/claude/pi/gemini をアダプト（さらに **zcode** — デーモンの headless CLI アダプター。詳細は英語/中国語の原本を参照）。サブスクリプションのログインがモデルソースとして機能 |
 
 共有層は `lib/agent-turn.js`: エージェントターンが送るのはユーザーの現ターン + 末尾のページコンテキスト実行「だけ」（トランスクリプトはサーバ側に置かれる。履歴の再送は決してない）。画像は `pickTurnImages` を通る（8 枚以下 / 3MiB 以下の URL バジェット。添付時と送信時のゲートが互いをミラーする）。会話の途中でエージェントプロバイダへ切り替えると「带上当前对话继续」が提示される = 1 回限りの `backfill`（プレーンテキストのトランスクリプト、末尾 20 万文字上限）。
 

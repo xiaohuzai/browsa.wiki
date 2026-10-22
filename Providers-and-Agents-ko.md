@@ -31,7 +31,7 @@
 | Hermes | `/v1/runs` | 서버 측(storage의 sessionId); 현재 턴 파트는 정규 `text`/`image_url`을 쓰고, `conversation_history`는 문자열 전용이다(strict 레이어 422, 2026-09-24 검증) |
 | OpenCode | `opencode serve` HTTP | 서버 측; 기본은 랜덤 포트 → 고정 `--port` 권장 |
 | OpenSquilla | 로컬 게이트웨이 `ws://…/ws` | 대화당 하나의 게이트웨이 세션; 60K자를 넘는 첨부는 `page-context.md` 문서로 업로드; 오리진 허용목록 — 보안 모델 참조 |
-| Agent Bridge | `@xiaohuzai/agent-bridge` 로컬 데몬 | 하나의 HTTP 프로토콜 뒤에서 codex/claude/pi/gemini을 적응시킨다; 구독 로그인이 모델 소스로 동작 |
+| Agent Bridge | `@xiaohuzai/agent-bridge` 로컬 데몬 | 하나의 HTTP 프로토콜 뒤에서 codex/claude/pi/gemini을 적응시킨다(추가로 **zcode** — 데몬의 headless CLI 어댑터, 자세한 내용은 영어/중국어 원본 참조); 구독 로그인이 모델 소스로 동작 |
 
 공유 층 `lib/agent-turn.js`: 에이전트 턴은 사용자의 현재 턴 + 후행 페이지-컨텍스트 실행만 보낸다(트랜스크립트는 서버 측에 산다; 히스토리는 재전송되지 않는다). 이미지는 `pickTurnImages`를 거친다(≤8 이미지 / ≤3MiB URL 예산; 첨부 시점 게이트와 전송 시점 게이트가 서로를 거울처럼 반영한다). 대화 중 에이전트 프로바이더로 전환하면 「带上当前对话继续」(현재 대화를 가져가 이어하기)를 제안한다 = 1회성 `backfill`(평문 트랜스크립트, 200K자 꼬리 상한).
 
