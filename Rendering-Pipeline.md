@@ -19,6 +19,16 @@ The Markdown → trusted-HTML pipeline for assistant bubbles lives in `lib/sidep
 - History renders lazily: an IntersectionObserver upgrades bubbles as they near the scrollport; `content-visibility:auto` only under `.cv-settled` (double-rAF) — never during initial layout/scroll.
 - KaTeX offload: `katex-threshold.js` decides worker vs sync; the worker batches per message, caches, and falls back to sync on failure.
 
+## Display math must LOOK centered (2026-10-23, user report)
+
+User report: `$$\text{新状态} = \text{保留下来的旧内容} + \text{决定写入的新内容}$$` "doesn't seem to render in browsa — it still shows as plain text", while Obsidian centers it. The formula was in fact rendering correctly the whole time (KaTeX/MathML fine, no `.katex-error`) — it just looked like left-aligned body text, and TWO independent layout defects produced that.
+
+First, `math[display="block"]` carried only `display:block; text-align:center`. A block-level MathML element lays its own contents out internally, so `text-align` buys nothing; and `display:block` stretches the math box to the parent width while its contents stay pinned to the left edge (measured: leftGap 0 / rightGap 583). Real centering is `width:fit-content` plus `margin-left/right:auto` — shrink the box to the content, then center the box (measured 292/292). `max-width:100%` with `overflow-x:auto` keeps an over-wide formula (long matrices, multi-column derivations) scrollable inside a narrow side panel instead of bursting the bubble. `text-align:center` stays but must never be the only mechanism.
+
+Second, the assistant bubble is a flex item that shrinks to content (`align-self:flex-start`), so even a correctly centered formula has no horizontal room to occupy. `markBubbleForDisplayMath(el)` in render.js stamps `.has-display-math` (width 100%) on any bubble containing `math[display="block"]` or the KaTeX-failure fallback `.math-block`, from `finishBubble` — the same single finishing path the four completion routes share. It reuses the `.has-live-diagram` stamping approach rather than an ancestor `:has()` rule, because streaming mutates the bubble's children every frame and would re-match the ancestor on each mutation. Inline formulas deliberately do NOT get the stamp — a full-width bubble for `$a=b$` just wastes the column. Both halves are required: removing only the widening returns leftGap=rightGap=0.
+
+Verified in the real extension: the user's exact formula measures 204px of space on each side, and the bubble carries `has-display-math`.
+
 ## Six fenced renderers (```lang → live render swap, no buttons)
 
 | Fence | Renderer | Vendor | Notes |
