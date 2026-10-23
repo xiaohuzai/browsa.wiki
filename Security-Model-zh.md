@@ -27,6 +27,14 @@ browsa 把任意网页内容喂给模型、在扩展页面里渲染模型输出�
 
 ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`urlFilter` 圈 CDN 域（bilivideo / googlevideo）+ `initiatorDomains: [本扩展 ID]`——把扩展的 chrome-extension Origin 改写成站点自身的。B 站与 YouTube 双平台都要（YouTube 的「PO token 在 URL 里就不用头」是错结论，实测每条新流都 403）。
 
+
+## 页面配图下载的 SSRF 门禁与 storage 锁（2026-10-23）
+
+- **配图 URL 是页面内容**：文章 Markdown 里的 `![alt](url)` 可以指向任何地址，扩展 SW 裸 fetch 会替页面发请求——恶意页可借此探测/打内网（云 metadata 169.254.169.254、内网管理面）。`lib/page-images.js` 的 `isBlockedPageImageUrl` 在下载前拦截：私网 IPv4 全段（含 CGNAT 100.64/10、link-local 169.254/16）、IPv6 内部段整类（fc00::/7、fe80::/10、`::ffff:` mapped 的点分与十六进制两种写法）、`localhost`/`*.localhost`/`metadata.google.internal`/`*.internal` 等私网后缀、单标签主机、URL 内嵌凭据。配套 `redirect:'error'`（manual redirect 读不到 Location，逐跳校验不可行）、`credentials:'omit'` + `no-referrer`、content-type 前置检查、流式量尺寸超限立即 cancel。被拦按下载失败 fail-open：正文保留 `![alt](url)`。DNS rebinding 不在门内（SW 拿不到解析结果）。借鉴 usememos/web-clipper 的附件下载防护。
+- **storage.local 只对扩展页面开放**：MV3 里 content script 默认可读 storage.local（内含各家 provider API key 与全部历史）。background 启动即 `setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'})`；content script 的设置需求一律走消息（selection-toolbar 经 `CONTENT_SETTINGS_GET` 获取 + background 广播 `CONTENT_SETTINGS`），`lib/content-scripts/` 任何文件不得引 `chrome.storage`（security-contracts 源码 pin）。
+
+---
+
 ## MAIN world 抽取的注入防御
 
 页面可以埋「给 LLM 看的指令」。三层防御：
@@ -55,7 +63,7 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 
 ---
 
-> 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-10-01。
+> 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-10-23。
 
 >
 > 相关页：[渲染管线](Rendering-Pipeline-zh) · [架构](Architecture-zh)

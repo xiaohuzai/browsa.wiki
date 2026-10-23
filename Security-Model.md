@@ -27,6 +27,14 @@ browsa feeds arbitrary web content to models, renders model output inside an ext
 
 ASR downloads need CDN-accepted `Referer`/`Origin`/cookies. Session-scoped DNR rules filter on the CDN domain (`bilivideo` / `googlevideo`) + `initiatorDomains: [this extension's ID]`, rewriting the chrome-extension Origin into the site's own. BOTH platforms need it (the "YouTube needs no headers, POT is in the URL" assumption was wrong — every fresh stream 403'd in live testing).
 
+
+## SSRF gate for page-figure downloads and the storage lock (2026-10-23)
+
+- **A figure URL is page content**: the `![alt](url)` in article markdown can point anywhere, and a bare extension-SW fetch fires requests on the page's behalf — a malicious page can probe or attack an internal network (cloud metadata 169.254.169.254, admin panels). `isBlockedPageImageUrl` in `lib/page-images.js` rejects before download: all private IPv4 ranges (CGNAT 100.64/10, link-local 169.254/16 included), IPv6 internal classes as a whole (fc00::/7, fe80::/10, `::ffff:`-mapped in both dotted and hex spellings), `localhost`/`*.localhost`/`metadata.google.internal`/`*.internal`-style private suffixes, single-label hosts, embedded URL credentials. Paired with `redirect:'error'` (manual redirect hides Location, per-hop checking is impossible), `credentials:'omit'` + `no-referrer`, a content-type precheck, and a streaming size cap that cancels mid-read. Blocked figures degrade like any failed download: the markdown keeps `![alt](url)`. DNS rebinding is outside the gate (the SW never sees resolution results). Borrowed from usememos/web-clipper's attachment-download defenses.
+- **storage.local is open to extension pages only**: in MV3 a content script can read storage.local by default (it holds every provider API key and the full history). The background calls `setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'})` at startup; content-script settings needs go through messages (selection-toolbar fetches via `CONTENT_SETTINGS_GET` plus a `CONTENT_SETTINGS` broadcast), and no file under `lib/content-scripts/` may reference `chrome.storage` (security-contracts source pin).
+
+---
+
 ## MAIN-world extraction: injection defenses
 
 Pages can hide instructions meant for an LLM reader. Three layers:
@@ -55,7 +63,7 @@ The ID shown in `chrome://extensions` is the only ground truth. Local gateways u
 
 ---
 
-> Source of truth: AGENTS.md sanitizer-gotchas, preExtractCleanup, DNR, extension-ID sections; ADR-0008 / 0009. Synced 2026-10-01.
+> Source of truth: AGENTS.md sanitizer-gotchas, preExtractCleanup, DNR, extension-ID sections; ADR-0008 / 0009. Synced 2026-10-23.
 
 >
 > Related: [Rendering Pipeline](Rendering-Pipeline) · [Architecture](Architecture)
