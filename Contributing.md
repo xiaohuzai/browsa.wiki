@@ -53,7 +53,7 @@ No auto-commit/packaging (wait for explicit instruction) · no full test run bef
 
 ---
 
-> Source of truth: AGENTS.md "Testing" / "Refactoring principles" sections; the packaging/commit discipline notes; the docs-sync convention. Synced 2026-10-01.
+> Source of truth: the AGENTS.md family — root "Commands"/"Refactoring principles" + `test/AGENTS.md` (testing rules); the packaging/commit discipline notes; the docs-sync convention. Synced 2026-10-24 (multi-file restructure).
 
 >
 > Related: [Design Decisions](Design-Decisions) · [Home](Home)

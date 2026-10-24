@@ -53,7 +53,7 @@ chrome-shim 提供最小 chrome.*（storage/runtime/tabs），`seed.js` 注入�
 
 ---
 
-> 源头：AGENTS.md「Testing」「Refactoring principles」节、发版与打包纪律记忆、docs-sync convention。同步于 2026-10-01。
+> 源头：AGENTS.md 族——根「Commands」「重构原则」+ `test/AGENTS.md`（测试规则）；发版与打包纪律记忆；docs-sync convention。同步于 2026-10-24（多文件化重构）。
 
 >
 > 相关页：[设计决策](Design-Decisions-zh) · [Home](Home-zh)

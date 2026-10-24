@@ -27,5 +27,5 @@ browsa 是一个 Chrome MV3 侧边栏对话扩展：把你自己的模型 / 智�
 ## 本 wiki 的约定
 
 - **成对双语。** 每页有 `…-zh` / 英文孪生页，页首互链。两者是语义镜像而非逐字翻译（与 README 同规）。
-- **wiki 负责解释，AGENTS.md 负责裁决。** [AGENTS.md](https://github.com/xiaohuzai/browsa/blob/main/AGENTS.md) 是工程事实的超集——不变量、命令、给编码 agent 读的「为什么」档案。每页页脚有**源头**指针，指向它概括的 AGENTS.md 节 / ADR。两者冲突时以 AGENTS.md 与 ADR 为准，并应回头修 wiki 页。
+- **wiki 负责解释，AGENTS.md 族负责裁决。** 2026-10-24 起仓库的 agent 指令分层（agents.md 规范：嵌套文件、就近优先）：精简的根 [AGENTS.md](https://github.com/xiaohuzai/browsa/blob/main/AGENTS.md)（命令、架构一页、P0 不变量索引、文档/发布纪律）+ 子系统文件 `lib/handlers/AGENTS.md`、`lib/sidepanel/AGENTS.md`、`lib/content-scripts/AGENTS.md`、`test/AGENTS.md`。每页页脚有**源头**指针，指向它概括的 AGENTS.md 节 / ADR（旧页脚写根节名的，按就近文件解析）。两者冲突时以 AGENTS.md 族与 ADR 为准，并应回头修 wiki 页。
 - **同步规则**：架构级变更若存在对应 wiki 页，同一 PR 内更新（与 README 的既有纪律相同）。
