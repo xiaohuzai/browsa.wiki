@@ -289,3 +289,11 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 >
 > 相关页：[存储模型](Storage-Model-zh) · [Provider 与 Agent](Providers-and-Agents-zh) · [设计决策](Design-Decisions-zh)
+
+## 2026-10-24/25 学术站点表格管线（PMC 规范化 + HighWire 适配）
+
+用户在 PMC 读论文（机器学习亲和力成熟那篇）发现表格解析烂，顺藤摸瓜出了两条裁决。
+
+**PMC 表格规范化（`normalizeTablesForTurndown`）**。PMC（JATS/NCBI 模板）的表格写在页面里，但形态是 colgroup 列声明、跨列组头行（AT110/B7/RX002 分组）、按组拆分的多个 `<tbody>`、每个 cell 内容带缩进换行。turndown-gfm 对这种"网格化不了"的表整表透传原始 HTML——几百个 `rowspan="1" colspan="1"` 属性噪声直达模型。修复在 reader 管线的 Turndown 之前：剥 colgroup/单位 span、压 cell 空白、合并 tbody，单 cell 组头行提为表外加粗段落并按组切出规整子表（组头与子表交错保序）。**守卫不变量：切不干净（残余跨行跨列、数据行列数参差、cell 含块级子元素）必须原样 restore——透传是修复前的地板，规范化绝不许变成丢数据**。同页公式（MathML）被 Readability 丢弃属于 Firefox 阅读模式同款行为，不是回归；正文图与图注全保留。
+
+**HighWire 表格适配（`fetchHighwireTablesInPageWorld`）**。biorxiv/medrxiv 是另一套机制：主 DOM 只有 caption 和 `data-table-url` 占位，表格本体是 HighWire 预渲染的 GIF，藏在 XHR expansion 端点后——实测两种参数（popup iframe / table-expand-inline）返回的都是 GIF 片段，表格图自身还是 1x1 data:gif 懒加载占位（真图在 data-src），站上也没有 XML 全文端点。适配三层：`extractInPageWorld` 计数占位返回 `highwireTableCount`（同步零成本，**必须过 `runGenericExtraction` 的白名单重组透传**，否则下游永远见 undefined）→ ATTACH_PAGE 在 deepExtract 之后、inlineImages 之前回页面跑 fetch（MAIN world 同源带 cookie）→ 以 `![Table N: caption](url)` 追加 `## Tables` 节——既有 inlineImages 分支把它转成 [图N] vision 附件，caption 留在锚点行。全程 fail-open，caption-only 是地板。测试教训：executeScript 的 `String(opts.func)` 是整个函数源码，mock 按函数名特判时必须用**函数定义前缀匹配**——宽松 regex 会撞上别的函数注释里引用的名字。
