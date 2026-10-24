@@ -36,6 +36,7 @@
 | 效率审计 wontfix 清单 | 取舍已定（如getAll键表、SW唤醒之外的项），勿重报 | [ADR-0012](https://github.com/xiaohuzai/browsa/blob/main/docs/adr/0012-efficiency-pass-wontfix-list.md) |
 | 移植规则：借技法不借招牌功能 | youtube-digest 的双语字幕对齐视图建了又撤——学习工具的招牌不属于 browsa | [ADR-0003](https://github.com/xiaohuzai/browsa/blob/main/docs/adr/0003-techniques-not-signature-features.md) |
 | 模型输出契约优先选有训练先验的标准格式 | ```nn 自研规格的教训：格式没先验→模型瞎猜→静默劣化；已换 ```dot | 渲染契约记忆 |
+| 不引入 Vega-Lite——数据图表槽位只留 echarts（2026-10-23 拍板） | 两个渲染器 = 模型二选一不确定 + 体验割裂；流行度一边倒（echarts 363万 vs vega-lite 7.3万 周下载，2026-10 实测）；vega 表达式默认 `new Function`，MV3 CSP 下需换 interpreter。重评条件：出现 echarts 覆盖不了的具体诉求（分面小倍数/联动仪表盘） | 渲染契约记忆 |
 
 ## 侧栏功能的两条军规
 

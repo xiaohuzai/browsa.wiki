@@ -28,6 +28,17 @@
 - `boundUnseenImageBytes`：面板打开卫生——驻留未看像素封顶 8MB，超了把最老的**降成缩略图**（不是标签；丢像素 = 气泡丢图，违反显示保真）。最新一条含图条目永远豁免。
 - agent 管线零改动：`buildAgentTurn` 只收未答的页上下文（天然未盖章）。
 
+## 回合步骤账本（2026-10-23）
+
+助手历史条目可带 `steps` 数组——该回合的工具账本：调了哪些工具、动了什么目标、成败（`{ k:'tool', name, target, summary, ok, ts }`，另有 `{ k:'note' }` 承载 agent 过程叙述）。此前切 provider 时交接里只有「我改好了」而没有文件名——正是 Orca 用 `worker_done --files-modified` 堵的多 agent 交接洞（研究：`docs/orca-multi-agent-context-study.md`）。
+
+- 单一真值源 `lib/message-builder.js`（`makeTurnStep`/`pushTurnStep`/`formatStepsForTurn`/`stepsNoteForEntry`）；上限 50 步/轮、200 字/步、条目注记 1200 字（按整行从头裁，逐条目确定性）。
+- **绝不进请求体**：`prepareHistoryForModel` 剥 `TURN_STEPS_FIELD`，与遗留 `IMAGE_SEEN_FLAG` 同列——LLM 腿不为它白付 token，严格 schema 的 provider 也不会因未知键 400。
+- 两条可见性路径，缺一即白做：agent→LLM 由 `prepareHistoryForModel` 确定性注记**存储的助手条目**（`stepsNoteForEntry` → 尾注 `[browsa: 该回合执行过]`）；→agent 由 `buildAgentBackfill` 在一次性交接里带账本（含 `providerLabel`）。
+- **KV 缓存不变量**：注记挂存储条目、确定性重算——挂在当轮 user 消息上会让第 N 轮与第 N+1 轮的请求体从该下标起不同，前缀缓存全爆（2026-10-14 裁决的正中失败模式）。
+- 步骤身份 = (kind, name)；`target` 只合并不参与匹配（桥会把失败调用的 detail 改标 " (failed)"）；只有 start→done 成对可折叠——第二次 completed 是真实的第二次调用，其失败必须留档。
+- 三条落库路径都带账本（成功 / abort 收尸 / SW 死亡 durable 收尸）；工具事件还会触发 durable 回合 flush。
+
 ## 请求侧上下文瘦身
 
 - **上下文老化——已移除（2026-10-14）**：`ageStaleAttachments` 已删，handleChat 里 `sendHistory = history` 逐字直发。仅存的改写都是一次性、确定性的：`stubOversizedAttachments`（上下文溢出自救）和下面的 `boundUnseenImageBytes`。
@@ -40,7 +51,7 @@
 
 ---
 
-> 源头：AGENTS.md storage.js / 批E / 「History image lifecycle」/「Large-context latency」节；ADR-0005 / 0012 / 0013。同步于 2026-10-14（KV 缓存裁定）。
+> 源头：AGENTS.md storage.js / 批E / 「History image lifecycle」/「Turn step ledger」/「Large-context latency」节；ADR-0005 / 0012 / 0013。同步于 2026-10-24（回合步骤账本）。
 
 >
 > 相关页：[架构](Architecture-zh) · [安全模型](Security-Model-zh)

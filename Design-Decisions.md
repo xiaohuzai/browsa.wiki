@@ -36,6 +36,7 @@ These decisions are SETTLED. Each one has a real failure/argument history behind
 | Efficiency-audit wontfix list | trade-offs settled (getAll key list, etc.); don't re-report | [ADR-0012](https://github.com/xiaohuzai/browsa/blob/main/docs/adr/0012-efficiency-pass-wontfix-list.md) |
 | Porting rule: techniques yes, signature features no | youtube-digest's bilingual subtitle view was built and reverted — a learning tool's signature isn't browsa's | [ADR-0003](https://github.com/xiaohuzai/browsa/blob/main/docs/adr/0003-techniques-not-signature-features.md) |
 | Model output contracts prefer formats with training prior | the ```nn lesson: an invented spec has no prior → the model guesses → silent degradation; replaced by ```dot | render-contract notes |
+| Vega-Lite NOT adopted — echarts is the sole data-chart slot (2026-10-23) | two renderers = a nondeterministic model choice + split UX; popularity is one-sided (echarts 3.63M vs vega-lite 73K weekly downloads); vega expressions default to `new Function`, needing the interpreter shim under MV3 CSP. Revisit only on a concrete echarts-gap ask (faceting / linked dashboards) | render-contract notes |
 
 ## Two standing rules for side-panel features
 

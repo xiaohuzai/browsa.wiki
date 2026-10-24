@@ -63,11 +63,11 @@ background.js（service worker，单一消息路由器）
 | `lib/handlers/*` | 大 case 体：chat / subchat / session / attach-* / approval-relay / provider-resolver / stream-dispatch / agent-stream-session / site-cache-store / attach-store / attach-modes |
 | `lib/state.js` | 流式状态 Maps + pushChunk 协议 + 终态墓碑 |
 | `lib/llm-client.js` | wire protocol 层：四条流共用 `openSseStream()` 骨架 |
-| `lib/message-builder.js` | 四种 provider 形状的请求构造 + `ageStaleAttachments` |
+| `lib/message-builder.js` | 各 provider 形状的请求构造 + 回合步骤账本（历史逐字随行——2026-10-14 KV 缓存裁决已删 `ageStaleAttachments`） |
 | `lib/agent-turn.js` / `lib/image-budget.js` | agent 回合公共层（文本/图片预算/回填） |
 | `lib/prompt-assembly.js` | `CAPABILITY_HINTS_ENTRIES` 单一文本源（渲染契约不分叉） |
 | `lib/storage.js` | chrome.storage.local 包装；全局 history + 会话拆键 |
-| `lib/sidepanel/*` | UI 侧 27 个模块（渲染管线、会话抽屉、追问卡、时间线……见渲染管线页） |
+| `lib/sidepanel/*` | UI 侧 32 个模块 + 3 个 worker（渲染管线、会话抽屉、追问卡、时间线……见渲染管线页） |
 | `lib/content-scripts/*` | MAIN world 站点拦截器 + ISOLATED 划词条；站点知识库 `SITES.md` |
 | `lib/page-extractor.js` 等 | 附加抽取层（reader/dom/full/auto 级联 + 站点 fast-path + PDF/Office/ASR 交接） |
 
@@ -112,6 +112,8 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 **存储形状与 ATTACH_SCREENSHOT_CONFIRM 完全同构**：`## Figures` 小节按序列 caption 进 `finalText`；条目 `content` 变 `[{type:'text'}, …{type:'image_url'}]`，图像块顺序=图节顺序（caption↔图配对保住）；空/缺图保持纯字符串形状、历史保持均匀。Hermes 经 `buildRunsConversationHistory` 转 `input_image` 拿到图；非视觉后端无视之。`maybeSummarizeAttachment` 的重写保留既有 `image_url` 块（`[{text: 压缩体}, …原块]`）——若摘要把 caption 压掉，条目退化为「压缩正文 + 按序无标签图」，仍不劣于纯文本 PDF。**2026-10-21 最终裁决：PDF 与博客同构**——PDF 图照常提取、附带，并用 `[图N]` 引用；自动裁剪出错是**检测质量问题，正向修**（bbox/caption 配准），不要靠删掉引用契约绕过。`parseFigureLabels` 额外兼容短暂过渡期的 `## Attached PDF figures` 无编号格式，窗口内产生的历史条目仍能压缩。
 
 **已知边界（刻意的中道路线）**：caption 锚定在**没有页边界**的前提下给出图↔文对应——wasm `processPdf()` 返回**一整块**无页边界的 markdown（`\n\n` 与段落换行不可区分；用 2 页 fixture 探针实证），逐页抽取（`processPdf(bytes, {pages:[i]})`）每次重解析整个 PDF（实测 ~10× 单次——不可扩展）；pdf.js 逐页文本便宜、能给真标记+真穿插，但牺牲 wasm 的表格/标题质量。无编号 caption 的图退化为页码锚；多栏阅读序不重建（单栏 y 序，与 v1 一致）。
+
+**PDF 治理批（2026-10-23，opendataloader 移植）**：扫描件兜底随附前 ≤12 页页图供视觉模型直读（`[PDF file` 前缀 note 保留）；页眉页脚行跨页两票去重；run 去重 + <1pt 微字过滤；U+FFFD 占比 ≥0.3 时在 SW console 打旗标。完整研究：`docs/opendataloader-pdf-borrow-study.md`。
 
 测试：`test/lib-pdf-extractor-figures.test.mjs`（合成 fn/text 数组上的纯函数矩阵；save/restore 用例能区分前乘/后乘约定，回退即红）+ `attach-pdf-confirm`（存储形状、裸字符串归一、图过摘要存活）；真实渲染路径需要浏览器（注入 `opts._extractFigures` 测试缝）。⚠ `FIGURE_TIMEOUT_MS=90_000` 的定时器必须在 `finally` 里清——悬着的 90s 定时器会挂住 Node 测试跑者。
 

@@ -63,11 +63,11 @@ The completion-window race (2026-10-14 field report) is the salvage's sibling: a
 | `lib/handlers/*` | Big case bodies: chat / subchat / session / attach-* / approval-relay / provider-resolver / stream-dispatch / agent-stream-session / site-cache-store / attach-store / attach-modes |
 | `lib/state.js` | Stream-state Maps + pushChunk protocol + terminal tombstones |
 | `lib/llm-client.js` | Wire-protocol layer: four streams over one `openSseStream()` skeleton |
-| `lib/message-builder.js` | Per-provider request shapes + `ageStaleAttachments` |
+| `lib/message-builder.js` | Per-provider request shapes + the turn steps ledger (history rides verbatim — the 2026-10-14 KV-cache ruling removed `ageStaleAttachments`) |
 | `lib/agent-turn.js` / `lib/image-budget.js` | Shared agent-turn layer (text/images budget/backfill) |
 | `lib/prompt-assembly.js` | `CAPABILITY_HINTS_ENTRIES` — the single render-contract text source |
 | `lib/storage.js` | chrome.storage.local wrapper; global history + split session keys |
-| `lib/sidepanel/*` | 27 UI-side modules (render pipeline, sessions drawer, detail thread, timeline …) |
+| `lib/sidepanel/*` | 32 UI-side modules + 3 workers (render pipeline, sessions drawer, detail thread, timeline …) |
 | `lib/content-scripts/*` | MAIN-world site interceptors + ISOLATED selection toolbar; per-site knowledge in `SITES.md` |
 | `lib/page-extractor.js` … | Attach/extraction layer (reader/dom/full/auto cascade + site fast-paths + PDF/Office/ASR handoffs) |
 
@@ -112,6 +112,8 @@ Rendering: one render per page at `FIGURE_RENDER_WIDTH=1000px` (scale cap 2×, w
 **Storage shape mirrors ATTACH_SCREENSHOT_CONFIRM exactly**: a `## Figures` section lists captions in order inside `finalText`; the entry's `content` becomes `[{type:'text'}, …{type:'image_url'}]` with the image blocks in the SAME order as the figures section (caption↔image pairing survives); empty/absent figures keep the plain-string shape so history stays uniform. Hermes gets the figures via `buildRunsConversationHistory` → `input_image`; a non-vision backend ignores them. `maybeSummarizeAttachment` preserves existing `image_url` blocks through its rewrite (`[{text: condensed}, …original blocks]`) — if the summarizer condenses the captions away the entry degrades to "condensed body + unlabeled images in order", still no worse than a text-only PDF. **2026-10-21 final ruling**: PDF behaves like a blog attach — figures are extracted, attached, and cited with `[图N]`; wrong auto-crops are a detection-quality problem to fix forward (bbox/caption alignment), never a reason to drop the citation contract. `parseFigureLabels` also accepts the brief transitional `## Attached PDF figures` unnumbered format so entries created in that window still compact.
 
 **Known limitation (deliberate middle path)**: caption anchoring gives figure↔text correspondence WITHOUT page markers — because the wasm `processPdf()` returns ONE markdown blob with NO page boundaries (`\n\n` indistinguishable from paragraph breaks; confirmed by probing the vendored wasm with a 2-page fixture), and per-page extraction (`processPdf(bytes, {pages:[i]})`) re-parses the whole PDF per call (~10× one call, measured — unscalable). pdf.js per-page text is cheap and would give true markers+interleave but sacrifices wasm's table/heading quality. Figures with no numbered caption fall back to a page-label anchor; multi-column reading order is not reconstructed (single-column y-sort, matching v1).
+
+**PDF governance batch (2026-10-23, opendataloader borrow)**: scanned-document fallback attaches ≤12 leading page images for vision models (the `[PDF file` prefix note survives); header/footer lines dedupe across pages by a two-vote rule; runs are deduplicated and <1pt "micro-text" filtered; a ≥0.3 U+FFFD ratio flags suspect encodings in the SW console. Full study: `docs/opendataloader-pdf-borrow-study.md`.
 
 Tests: `test/lib-pdf-extractor-figures.test.mjs` (pure matrices over synthetic fn/text arrays; the save/restore test is convention-distinguishing so a regression to prepend is caught) + `attach-pdf-confirm` (storage shape, bare-string normalization, figures-survive-summarize); the real render path needs a browser (injected `opts._extractFigures` seam). ⚠ `FIGURE_TIMEOUT_MS=90_000`'s timer must be cleared in a `finally` — a pending 90s timer stalls Node's test runner.
 

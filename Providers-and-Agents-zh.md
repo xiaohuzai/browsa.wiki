@@ -33,7 +33,7 @@
 | OpenSquilla | 本地网关 `ws://…/ws` | 每对话一个网关会话（`webchat` 种类——app 侧边栏隐藏 cli 类会话，webchat 才可见、可接力）；超 6 万字符附件变 `page-context.md` 文档上传；origin 白名单见安全模型页 |
 | Agent Bridge | `@xiaohuzai/agent-bridge` 本地守护 | codex/claude/pi/gemini/dsh 适配统一 HTTP 协议（外加 **zcode**——桥的 headless CLI 适配器，见下文「Headless agent」）；订阅登录即可当模型源（gemini 为 Google 登录，dsh 为 DeepSeek API key——端到端已验证；仅桌面账号登录跑不通 CLI 侧回合）。**workbuddy 已于 2026-10-15 整体移除**（WorkBuddy AI 桌面 5.7.6 删除了适配器依赖的常驻 ACP 网关，用户裁定：闭源无开放 API 的 agent 不稳定，不再追内部面） |
 
-公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤8 张 / ≤3MiB URL 预算，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
+公共层 `lib/agent-turn.js`：agent 回合只发**用户当前轮 + 尾部页上下文连续段**（transcript 在服务端，不重发历史）；图片走 `pickTurnImages`（≤18 张 / 4.5M 字符 URL 预算——2026-10-11 随 agent-bridge 0.8.0 的 16MB body 上调，发送侧与附加侧同一规则族）；切换到 agent provider 时的「带上当前对话继续」= 一次性 `backfill`（纯文本转录，尾部 200K 封顶）。
 
 **Squilla 流文本路由（2026-10-07）**：`session.event.text_delta` 带 `presentation` 标记——`intermediate`（工具调用后的步骤叙述）折进 `<thinking>` 通道；工具前导句（上游为流式不卡顿故意标 `answer` 先播，issue #358）在首个工具边界被追溯折叠；`answer_generation_reset`（多模型融合/回退）丢弃陈旧回答、静默拼入权威快照。纠正后的 `full` 随 DONE 下发——`SUBCHAT_DONE` 也携带，追问卡终渲与续轮转录都改用之。
 
@@ -53,6 +53,7 @@
 
 squilla ✓（2026-10-07：v4 WS `sessions.rename {key, displayName}`，gateway ≥0.5.5——源起 gateway 实测改名入列 `sessions.list`）。会话本身也已侧边栏可见：browsa 新会话用 `sessions.create kind:'webchat'` 建（key `agent:main:webchat:*`，app 侧边栏**有意隐藏** cli 类会话；webchat 键归类普通聊天、直接出现在列表里，实测 `surface=webchat, sessionKind=chat`）；大文本的准入改写按**发送时** `_source` hint 判定而非会话键（cli hint 照发，3 万字符实测 `message_len=30086, attachments_count=0` 原样直达——0.5.4 的预览降级坑不会复发）。存量 cli 会话仍可从 browsa 续聊（app 里浏览不到）。opencode 仍待验证。追问卡的专用会话故意不命名、保持 cli 种类不进侧边栏。
 - **会话 ID 可见**：`storage.getAgentSessionInfo` 单点持有四种 agent 的会话键形状（bridge 按端点，`activeModel || baseUrl`）；会话抽屉列表上方渲染「Agent 会话」行（短 ID + 复制），LLM provider / 无会话时隐藏。
+- **回合步骤账本随交接（2026-10-23）**：助手条目可带 `steps` 数组（该回合工具实际做了什么——名称/目标/成败）。`buildAgentBackfill` 把它渲染进一次性交接（带 `providerLabel`），下一个 agent 继承到的是「跑了 `npm run deploy`，失败」而不是「我改好了」；LLM 腿则由 `prepareHistoryForModel` 确定性注记存储条目。完整契约见存储模型页「回合步骤账本」。
 
 ## 审批 / 澄清中继
 

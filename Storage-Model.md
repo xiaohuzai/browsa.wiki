@@ -28,6 +28,17 @@ All user data lives in `chrome.storage.local`, wrapped by `lib/storage.js`. No a
 - `boundUnseenImageBytes`: panel-open hygiene — parked unseen pixels capped at 8MB by DOWNSCALING the oldest to thumbnails (never labels: an entry that loses pixels loses its bubble picture). The newest image-bearing entry is always spared.
 - Agent providers need zero changes: `buildAgentTurn` only collects the (never-answered, never-stamped) trailing page-context run.
 
+## Turn steps ledger (2026-10-23)
+
+Assistant history entries may carry a `steps` array — the turn's tool ledger: which tools ran, what they touched, and whether each call succeeded (`{ k:'tool', name, target, summary, ok, ts }`, plus `{ k:'note' }` for agent narration). Before it, a provider switch inherited only "I fixed it" with no file names — the exact hole Orca's `worker_done --files-modified` closes for multi-agent handoffs (study: `docs/orca-multi-agent-context-study.md`).
+
+- Single source of truth: `lib/message-builder.js` (`makeTurnStep`/`pushTurnStep`/`formatStepsForTurn`/`stepsNoteForEntry`); caps 50 steps/turn, 200 chars/step, 1200 chars/entry rendered note (head-trimmed by whole lines, deterministic per entry).
+- **Never enters a request body**: `prepareHistoryForModel` strips `TURN_STEPS_FIELD` alongside the legacy `IMAGE_SEEN_FLAG` — LLM legs pay no tokens for it and strict-schema providers never 400 on the unknown key.
+- Two visibility paths, either alone is half the feature: agent→LLM via `prepareHistoryForModel` deterministically annotating the STORED assistant entry (`stepsNoteForEntry` → `[browsa: 该回合执行过]` tail note); →agent via `buildAgentBackfill` carrying the ledger (with `providerLabel`) on the one-shot handoff.
+- **KV-cache invariant**: the note lives on the stored entry and is recomputed deterministically — attaching it to the outgoing user turn would make turn N's body differ from turn N+1's, busting the prefix cache from that index on (the 2026-10-14 ruling's exact failure mode).
+- Step identity is (kind, name); `target` is merged, never matched (bridge relabels a failed call's detail with " (failed)"); only a start→done pair may collapse — a second completed call is a real second invocation whose failure must survive.
+- All three terminal paths persist the ledger (success / abort-salvage / SW-death durable salvage); tool events also schedule the durable-turn flush.
+
 ## Request-side context slimming
 
 - **Context aging — REMOVED (2026-10-14)**: `ageStaleAttachments` is deleted; `sendHistory = history` verbatim in handleChat. The remaining rewrites are one-time and deterministic, never per-turn: `stubOversizedAttachments` (context-overflow self-rescue) and `boundUnseenImageBytes` below.
@@ -40,7 +51,7 @@ Site caches live in `chrome.storage.session`; restore is lazy (first `siteCacheC
 
 ---
 
-> Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-10-14 (KV-cache ruling).
+> Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Turn step ledger" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-10-24 (turn steps ledger).
 
 >
 > Related: [Architecture](Architecture) · [Security Model](Security-Model)
