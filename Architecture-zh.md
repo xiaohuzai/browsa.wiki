@@ -297,3 +297,14 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 **PMC 表格规范化（`normalizeTablesForTurndown`）**。PMC（JATS/NCBI 模板）的表格写在页面里，但形态是 colgroup 列声明、跨列组头行（AT110/B7/RX002 分组）、按组拆分的多个 `<tbody>`、每个 cell 内容带缩进换行。turndown-gfm 对这种"网格化不了"的表整表透传原始 HTML——几百个 `rowspan="1" colspan="1"` 属性噪声直达模型。修复在 reader 管线的 Turndown 之前：剥 colgroup/单位 span、压 cell 空白、合并 tbody，单 cell 组头行提为表外加粗段落并按组切出规整子表（组头与子表交错保序）。**守卫不变量：切不干净（残余跨行跨列、数据行列数参差、cell 含块级子元素）必须原样 restore——透传是修复前的地板，规范化绝不许变成丢数据**。同页公式（MathML）被 Readability 丢弃属于 Firefox 阅读模式同款行为，不是回归；正文图与图注全保留。
 
 **HighWire 表格适配（`fetchHighwireTablesInPageWorld`）**。biorxiv/medrxiv 是另一套机制：主 DOM 只有 caption 和 `data-table-url` 占位，表格本体是 HighWire 预渲染的 GIF，藏在 XHR expansion 端点后——实测两种参数（popup iframe / table-expand-inline）返回的都是 GIF 片段，表格图自身还是 1x1 data:gif 懒加载占位（真图在 data-src），站上也没有 XML 全文端点。适配三层：`extractInPageWorld` 计数占位返回 `highwireTableCount`（同步零成本，**必须过 `runGenericExtraction` 的白名单重组透传**，否则下游永远见 undefined）→ ATTACH_PAGE 在 deepExtract 之后、inlineImages 之前回页面跑 fetch（MAIN world 同源带 cookie）→ 以 `![Table N: caption](url)` 追加 `## Tables` 节——既有 inlineImages 分支把它转成 [图N] vision 附件，caption 留在锚点行。全程 fail-open，caption-only 是地板。测试教训：executeScript 的 `String(opts.func)` 是整个函数源码，mock 按函数名特判时必须用**函数定义前缀匹配**——宽松 regex 会撞上别的函数注释里引用的名字。
+
+## 2026-10-25 arXiv /html/ 全文重定向（LaTeXML 适配）
+
+arxiv.org/abs/<id> 只有摘要，而官方给 ~97% 的新 TeX 提交生成了 HTML5 全文（/html/<id>，LaTeXML）——真 HTML 表格、LaTeX 公式、图。实测 DeepSeek-R1：abs 76KB/1 表，/html/ 224KB/10 表。ATTACH 的 reader/auto 在 URL 门命中时先行 `fetchArxivHtmlInPageWorld`（页面内 fetch /html/<id>），404（老论文）/错误页/产出不足阈值落回 abs cascade，全程 fail-open。
+
+LaTeXML 适配的三个坑（都是真机抓到的）：
+1. **公式**：每处 `<math>` 都带 `<annotation encoding="application/x-tex">`（原始 LaTeX）。替换成 `<span data-browsa-math>` 后必须配 **turndown 自定义规则原样输出**——turndown 的 text escaping 会把 `\frac` 变 `\\frac`、`o_{i}` 变 `o\_{i}` 毁掉 LaTeX；标记必须用 **data 属性**（Readability keepClasses:false 剥 class，规则 filter 会失配）。
+2. **公式展示表**：LaTeXML 把 display 公式排成 `<table class="ltx_eqn_…">` 布局网格（pad cell + 公式 + "(1)" 编号）——直接转换会出怪表。折叠成段落时 **math span 必须作为节点移入**（textContent 拼接会丢 data 标记，回落到被转义的文本）。
+3. **数据表**：ltx_tabular 带大量 rowspan/colspan（样本论文 13 处）。展平（cell 复制成均匀网格）后重建**首行必须用 thead/th**——turndown-gfm 只转有 thead 的表，全 td 表会整表透传。图 src 是相对路径，按 /html/<id> 绝对化。
+
+真机验证（headless Chrome + DeepSeek-R1）：62,649 字符 markdown、76 个表格行、公式 `$$\begin{split}…` 零转义残留、图 URL 全绝对化。表转 grid 的统计正则**记得带 g flag**——不带时 match() 返回单个匹配，会误判"表格全丢了"虚惊一场。
