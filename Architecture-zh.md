@@ -308,3 +308,21 @@ LaTeXML 适配的三个坑（都是真机抓到的）：
 3. **数据表**：ltx_tabular 带大量 rowspan/colspan（样本论文 13 处）。展平（cell 复制成均匀网格）后重建**首行必须用 thead/th**——turndown-gfm 只转有 thead 的表，全 td 表会整表透传。图 src 是相对路径，按 /html/<id> 绝对化。
 
 真机验证（headless Chrome + DeepSeek-R1）：62,649 字符 markdown、76 个表格行、公式 `$$\begin{split}…` 零转义残留、图 URL 全绝对化。表转 grid 的统计正则**记得带 g flag**——不带时 match() 返回单个匹配，会误判"表格全丢了"虚惊一场。
+
+## 2026-10-28 ub-mode 全库体检与重构批
+
+按 ub-mode 纪律（Crapper 复杂度 / Dryer 重复 / Mutator 死码 / 边界纪律 / 测试质量）做了一次多维体检，P1/P2 头部项分 8 个提交落地（4242246…3afbc5d）。以下裁决与边界不得静默回退：
+
+**site-common 的收编边界。** 判据是「manifest 声明脚本」还是「executeScript func: 载荷」：前者由 manifest 顺序注入 site-common、全局先在——画布压缩（maxDim 1024 / JPEG 0.85 / 10s 超时 / per-attach 4 张，此前在 reddit/twitter/xhs-extractor 共四份逐字孪生）与 zhihu/geektime 的 htmlToArticleText 走查器（2026-10-15 姊妹批回归处）收编为 `__browsaFetchImagesAsJpegDataUrls` 与 `__browsaHtmlToArticleText`+`__browsaPageImgUrl`，site-common 同时挂 CommonJS 导出让 Node 套件打真实现；后者（xhs 的 pickXhsImageUrls / xhsSceneRank / 两份 blobToBase64）序列化只带函数本体、物理不可共享——保持自包含，由 `test/site-twin-lockstep.test.mjs` 钉住语义一致（剥注释比规范形、字符串逐字），另设 delegation pins 防孪生在站点脚本里重新长出。
+
+**worker 客户端的状态机单点。** pdf/office 两个 wasm 客户端的 ensureWorker/粘性 workerFailed/超时队列/信封剥 id 是 60 行逐字孪生（「两个手写同一协议」最高危类）。`lib/sidepanel/worker-rpc.js` 的 `createWorkerRpc({workerUrl,timeoutMs,label,failHint})` 是唯一实现；`matchPending` 独立为 `match-pending.js` 纯规则，两客户端 re-export 保住身份钉。语义注记：worker 从未构造成功时 reset() 是 no-op——粘性即粘性，office 空闲释放只在真 worker 存在过时授予新机会（`lib-worker-rpc` 钉死）。
+
+**ATTACH_PAGE 案体归位（架构评审 candidate #2 兑现）。** 372 行内联体迁入 `lib/handlers/attach-page.js`（#1 是 attach-store.js）；路由只留 tabId 解析门并注入 background 驻留件（siteCacheCtx/pushDeepProgress——SW 全局共享，不随迁）；`selectionCache` 独立为 `lib/handlers/selection-cache.js` 共享实例（16 处调用点文字不变）。withSiteInstructions/withVideoNote 随迁并经 background re-export 保住既有解构导入面；auto-jina 源码 pin 跟随代码改指新家。
+
+**handleChat 只拆纯值缝。** 请求构造段（图片预算截断 / history 加载 / videoSrc 扫描 / 系统提示 / createTurnRequest 实例化）整体抽为 `buildChatTurnContext`——它完全位于 initStreamState/chatControllers 之前，零 P0 不变量；流循环与收尾持久化每个候选缝都闭合活跃回合状态，刻意不拆。两处调查后判定 leave it 并记录理由：preExtractCleanup 整体是 func: 注入件（内部嵌套是序列化约束，抽了注入即断）；attach-confirm 五 case 是真实不同管线，非字面量孪生。
+
+**ASR 选流规则纯函数化。** buildAsrPendingCtx 的截断流拒绝（-10% 容差）/ codec 优先级（AAC-LC > 未知 > HE-AAC）/ 完整>未知>全部三层**互斥**回退（取胜出层整体——截断流是排除而非降级到队尾，测试曾在此校准语义误读）/ 视频候选降序 / durl 合流，抽为 `pickAsrStreams(got)`，`test/lib-attach-asr-pending.test.mjs` 直测。
+
+**存储吞错的意图表达。** agent-session 区 14 处裸 `.catch` 收进 `sessionGet/Set/RemoveQuiet` 并注明故意性：session 区是每 boot 重建的缓存，真源是 storage.local 的 agentSessionState 镜像，失败下次 boot 自愈——在此抛错会把可恢复缓存未命中变成回合失败。Quiet, not silent：会真丢数据的 history 写入不走这些助手。
+
+地板：新增 `test/site-common.test.mjs`、`site-twin-lockstep`、`lib-worker-rpc`、`lib-attach-asr-pending`；全量 2112→2139 全绿；`lib/content-scripts/AGENTS.md` 加行、`lib/handlers/AGENTS.md` 触顶（仅剩 14 字节，本节即叙事去处）。
