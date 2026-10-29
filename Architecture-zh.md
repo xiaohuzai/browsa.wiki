@@ -117,6 +117,7 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 测试：`test/lib-pdf-extractor-figures.test.mjs`（合成 fn/text 数组上的纯函数矩阵；save/restore 用例能区分前乘/后乘约定，回退即红）+ `attach-pdf-confirm`（存储形状、裸字符串归一、图过摘要存活）；真实渲染路径需要浏览器（注入 `opts._extractFigures` 测试缝）。⚠ `FIGURE_TIMEOUT_MS=90_000` 的定时器必须在 `finally` 里清——悬着的 90s 定时器会挂住 Node 测试跑者。
 
+**2026-10-28 表格页整页附加。** 带 "Table N" 标题的矢量表格页本就走整页渲染进 `[图N]`，真正的缺口是无标题表格页：wasm markdown 对表格是 lossy 序列化，引擎 layout 明明标了 `pagesWithTables` 却只当元数据透传。OpenRouter 抽表教程（2026-10）实证「模型读页图对复杂表格碾压文本层解析（644/644 单元格，含斜扫与合并单元格）」后补上：`selectTablePages` 纯函数（页级去重 + 文档序 + 剩余 FIGURE_MAX_IMAGES 预算封顶——表格页绝不挤掉 figures）+ `renderTablePages`（figure pass 同款渲染尺度/JPEG 上限/逐页 fail-open，caption「Table on page N」），接线在 extractPdfContent 的 wasm 路径（扫描与 pdf.js 兜底路径无 layout 元数据，天然跳过）。地板：`test/lib-pdf-table-pages.test.mjs`。
 ## 追问卡（detail thread）：对齐面与边界
 
 选区追问卡完全自包含（import 时自挂 `mouseup`/`scroll` 监听），但**刻意只在 builder/stream/chrome 层复用主聊天机制**。渲染走主聊天的 `makeStreamRenderer`（2026-09-11，替换私有累积循环）：推理模型的 thinking 本就随 delta 流到达（llm-client 对每种 apiStyle 都内联 `<thinking>…</thinking>`），此前缺的只是 UI——由此卡还白得 paced reveal 与中途干净拆除的 `.destroy()`。
