@@ -15,10 +15,11 @@ All user data lives in `chrome.storage.local`, wrapped by `lib/storage.js`. No a
 - `savedSessions` itself is a LIGHT INDEX `[{id,name,createdAt,pinned,textDigest}]`; snapshot bytes live in per-session `session_<id>` keys. Every session function funnels through `readSessionIndex()`, which migrates legacy single-key snapshots on the spot (bodies written BEFORE the index rewrite; idempotent, crash-safe).
 - Drawer search matches names + `textDigest` (text-only digest, capped at 100K chars/session — content past the cap isn't searchable; documented trade).
 - `session_<id>` keys are targeted reads and deliberately NOT in `GET_ALL_KEYS`.
+- **Loading a session drops the ownership pointer inside the same lock (2026-11-03)**: `loadSession` writes `history`, `activeSessionId` and the agent identity as one locked batch. Before, the pointer was written by the panel AFTER the LOAD_SESSION response — in that window history already belonged to session B while the pointer still named A, and an in-flight `SAVE_SESSION(A)` (switch-away auto-save, a lost response, a fast double-click) poured B's history and agent identity into A's snapshot.
 
 ## The GET_ALL_KEYS contract
 
-`getAll()` reads a FIXED light-key list (DEFAULTS minus `history` plus three options settings), never `get(null)` — the latter deserialized ≤8MB images plus every snapshot on every turn/attach/explain. **A new key that getAll consumers must see goes into the list; targeted-read keys stay out.**
+`getAll()` reads a FIXED light-key list (DEFAULTS minus `history` plus three options settings), never `get(null)` — the latter deserialized ≤8MB images plus every snapshot on every turn/attach/explain. **A new key that getAll consumers must see goes into the list; targeted-read keys stay out.** The contract now has a test hook (2026-11-03): `approvalChime` was written by options and read from `cachedCfg` but missing from the list, so the checkbox re-reported "on" after every reopen — a lockstep test now pins "keys options consumes ⊆ getAll's key surface" instead of relying on the author remembering.
 
 ## Image lifecycle: pixels are never destroyed (ADR-0013, hard constraint)
 
@@ -43,7 +44,11 @@ Assistant history entries may carry a `steps` array — the turn's tool ledger: 
 
 - **Context aging — REMOVED (2026-10-14)**: `ageStaleAttachments` is deleted; `sendHistory = history` verbatim in handleChat. The remaining rewrites are one-time and deterministic, never per-turn: `stubOversizedAttachments` (context-overflow self-rescue) and `boundUnseenImageBytes` below.
 - **Attach auto-summarize**: above-threshold attachments get one LLM compression pass after storing; multimodal `image_url` blocks survive the rewrite.
-- **Overflow rescue**: a turn failing on context overflow rebuilds the request with large attaches trimmed and retries once; storage is rewritten ONLY after the retried turn succeeds — the raw attachment survives failure.
+- **Overflow rescue**: a turn failing on context overflow rebuilds the request with large attaches trimmed and retries once; storage is rewritten ONLY after the retried turn succeeds — the raw attachment survives failure. **Pixels survive the stub too (2026-11-03, ADR-0013)**: the persisted stub keeps the original `image_url` parts alongside the stub text (the bubble must keep showing what was sent); the REQUEST side re-detects already-stubbed entries by a shared sentinel (`OVERFLOW_STUB_SENTINEL`, generation and recognition same-source) and strips their images. The first cut of the pixel-preserving stub regressed exactly here: recognition keyed on `text.length < minChars`, which a ~300-char stub never satisfies — images re-sent every turn, `changed=0`, the session permanently overflows for that provider. Continuation after overflow rebuilds from the trimmed `activeHistory`, not the original `sendHistory` (same batch).
+
+## Options provider table: row-level merge with one owner (2026-11-03)
+
+The provider table's read-merge-write strategy lives in `lib/provider-merge.js` (`mergeProviderRow`, a pure function), not in the options page's DOM wiring — testing a merge used to require loading options.html + jsdom + simulated clicks. The base is the LATEST stored table plus built-in default rows storage doesn't hold: stored rows always win (concurrent edits/adds), a row another settings page DELETED never resurrects from the page snapshot (the lost-delete hole the first three lost-update fixes missed), and built-in agent rows come from the imported `DEFAULT_PROVIDERS` list — never guessed by type. The caller must abandon the write when the storage read fails (passing null as an empty table would wipe every user row). Ping truth got the same two-part fix: `lib/provider-ping.js` owns the aggregation rule as a pure function (any endpoint reachable ⇒ reachable; all tested endpoints unreachable ⇒ unreachable; never tested ⇒ null — previously hand-written in rowPingBridge and pingCard, with the panel dropdown re-deriving it a third time), and the `pingStates` read-modify-write goes through `storage.mutatePingStates` (chained, returns the authoritative stored table) — the two fire-and-forget get→then→set paths were the same lost-update class the provider table just fixed three times.
 
 ## SW wake hygiene
 
@@ -51,7 +56,7 @@ Site caches live in `chrome.storage.session`; restore is lazy (first `siteCacheC
 
 ---
 
-> Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Turn step ledger" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-10-24 (turn steps ledger).
+> Source of truth: AGENTS.md storage.js / 批E / "History image lifecycle" / "Turn step ledger" / "Large-context latency" sections; ADR-0005 / 0012 / 0013. Synced 2026-11-03 (GET_ALL_KEYS lockstep; loadSession ownership pointer in-lock; overflow stub pixel preservation + sentinel re-detection; provider-row merge + ping aggregation single owners). Synced 2026-10-24 (turn steps ledger).
 
 >
 > Related: [Architecture](Architecture) · [Security Model](Security-Model)

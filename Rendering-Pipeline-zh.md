@@ -15,7 +15,7 @@
 ## 流式渲染：块级提交（ADR-0011）
 
 - `renderStreamingSafe`（同步）只负责每帧的尾部；**已完成的 Markdown 块只提交一次**（`findStreamingBlockBoundary` 找安全切点：空行边界、不在围栏内、下一行不是列表项），每帧只重解析开口尾巴——把 O(n²) 压成 O(n)。开围栏走快速路径（直接 `<pre><code>` + textContent，零 marked 调用）。
-- 显影节奏由 vendored `markstream-core` 的 reveal pacer 负责（`makeStreamRenderer` 返回闭包，**重赋值前必须 `.destroy()`**）。DONE 后整体重渲一遍 `renderSafe`（KaTeX + 完整 think），修正流式近似。
+- 显影节奏由 vendored `markstream-core` 的 reveal pacer 负责（`makeStreamRenderer` 返回闭包，**重赋值前必须 `.destroy()`**）。DONE 后整体重渲一遍 `renderSafe`（KaTeX + 完整 think），修正流式近似。**终态对齐（2026-11-03）**：非 ABORTED 的 ERROR 与用户取消都经同一条 `finishBubble` 定稿（live-think 残留、装饰缺失、图片尺寸不重放曾是漂移）；定稿气泡的每次 innerHTML 替换都走 detail-thread 的 `swapBubbleContent` 事务，嵌套追问卡与引文高亮得以存活（见架构页 2026-11-03 体检节）。
 - 历史渲染懒升级：IntersectionObserver 接近视口才升 KaTeX/mermaid；`content-visibility:auto` 在 `.cv-settled`（双 rAF 后）才生效——首屏与定位期间绝不启用。
 - KaTeX 卸载：`katex-threshold.js` 决定是否进 worker（`katex.worker.js`，批量、带缓存、失败自动回落同步）。
 
@@ -167,7 +167,7 @@ Tests: `lib-render.test.mjs`（方向/白名单/错误分型/标点断行/锚定
 
 ---
 
-> 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-10-21（源文档图片引用规则）。同步于 2026-10-19（mermaid 宿主责任借鉴批）。
+> 源头：AGENTS.md「sidepanel.js module split」render.js/mermaid-utils/chem/dot 节、「Renderer-vendor audit」、批B/批C 不变量；ADR-0008 / 0010 / 0011。同步于 2026-11-03（ERROR/取消的 finishBubble 终态对齐；swapBubbleContent 事务）。同步于 2026-10-21（源文档图片引用规则）。同步于 2026-10-19（mermaid 宿主责任借鉴批）。
 
 >
 > 相关页：[安全模型](Security-Model-zh) · [架构](Architecture-zh) · [设计决策](Design-Decisions-zh)

@@ -15,10 +15,11 @@
 - `savedSessions` 本体是**轻索引** `[{id,name,createdAt,pinned,textDigest}]`；快照字节在每会话的 `session_<id>` 键里。所有会话函数经 `readSessionIndex()` 走，现场迁移旧版单键快照（先写内容体再改索引，幂等、崩溃安全）。
 - 抽屉搜索匹配名字 + `textDigest`（纯文本摘要，每会话封顶 10 万字符——封顶外不可内容搜索，是记录在案的取舍）。
 - `session_<id>` 是定点读键，**故意不进** `GET_ALL_KEYS`。
+- **加载会话在同一把锁内落归属指针（2026-11-03）**：`loadSession` 把 `history`、`activeSessionId`、agent 身份作为一批落锁。此前面板在 LOAD_SESSION 响应**之后**才补写指针——窗口内 history 已属会话 B、指针还指着 A，在途的 `SAVE_SESSION(A)`（切走自动存档、响应丢失、快速连点）会把 B 的 history 和 agent 身份灌进 A 的快照。
 
 ## GET_ALL_KEYS 契约
 
-`getAll()` 读一份**固定的轻键清单**（DEFAULTS − history + 三选项设置），绝不 `get(null)`——后者会把 8MB 级图片和全部快照在每回合聊天/附件/划词时反序列化一遍。**新的、getAll 消费者要看见的键必须进表；定点读的键不进。**
+`getAll()` 读一份**固定的轻键清单**（DEFAULTS − history + 三选项设置），绝不 `get(null)`——后者会把 8MB 级图片和全部快照在每回合聊天/附件/划词时反序列化一遍。**新的、getAll 消费者要看见的键必须进表；定点读的键不进。** 契约现在有测试挂点（2026-11-03）：`approvalChime` 曾是 options 写、cfg 读、却不在清单里的断线键——提示音关掉后重开设置页恒报「开」。现在 lockstep 测试钉「options 消费的键 ⊆ getAll 键面」，不再靠作者自觉。
 
 ## 图片生命周期：像素永不销毁（ADR-0013，硬约束）
 
@@ -43,7 +44,11 @@
 
 - **上下文老化——已移除（2026-10-14）**：`ageStaleAttachments` 已删，handleChat 里 `sendHistory = history` 逐字直发。仅存的改写都是一次性、确定性的：`stubOversizedAttachments`（上下文溢出自救）和下面的 `boundUnseenImageBytes`。
 - **附件自动摘要**：超阈值（`summarizeThresholdChars`）的附件在落库后跑一次 LLM 压缩；多模态条目的 `image_url` 块在重写中保留。
-- **上下文溢出自救**：回合因超窗失败时，裁剪大附件重建请求自动重试一次，**成功后才**原子改写存储——救不回来原始附件仍在，可换大窗模型重试。
+- **上下文溢出自救**：回合因超窗失败时，裁剪大附件重建请求自动重试一次，**成功后才**原子改写存储——救不回来原始附件仍在，可换大窗模型重试。**stub 也保像素（2026-11-03，ADR-0013）**：落库的 stub 在 stub 文本旁保留原始 `image_url` 部分（气泡必须继续显示发送过的东西）；**请求侧**靠共享哨兵（`OVERFLOW_STUB_SENTINEL`，生成与识别同源）认出已 stub 条目再剥图。保像素 stub 的第一版恰在这里回归：识别靠 `text.length < minChars`，~300 字的 stub 永远不满足——图片每轮重发、`changed=0`、会话对该 provider 永久溢出。溢出后的续写从裁剪后的 `activeHistory` 重建而非原始 `sendHistory`（同批）。
+
+## 设置页 provider 表：行级合并有单一 owner（2026-11-03）
+
+provider 表的 read-merge-write 策略住在 `lib/provider-merge.js`（`mergeProviderRow`，纯函数），不在设置页的 DOM wiring 里——此前测一个合并要装载 options.html + jsdom + 模拟点击。基底 = **最新** storage 表 + storage 未持有的内置默认行：storage 持有的行一律 storage 赢（并发编辑/新增）；别的设置页**删掉**的行绝不从页面快照复活（前三轮 lost-update 修复漏掉的 lost-delete 洞）；内置 agent 行从 import 的 `DEFAULT_PROVIDERS` 名单补齐——绝不按 type 猜。调用方在 storage 读失败时必须放弃写入（把 null 当空表传进来会一次抹掉全部用户行）。Ping 真值是同形状的两段修：`lib/provider-ping.js` 以纯函数拥有聚合规则（任一端点可达即可达；已测端点全不通才 unreachable；从未测过 = null——此前 rowPingBridge 与 pingCard 各手写一份、面板下拉再拼第三份），`pingStates` 的读改写走 `storage.mutatePingStates`（链锁、返回落库后的权威表）——两条 fire-and-forget 的 get→then→set 正是 provider 表刚修过三轮的同一 lost-update 类。
 
 ## SW 唤醒卫生
 
@@ -51,7 +56,7 @@
 
 ---
 
-> 源头：AGENTS.md storage.js / 批E / 「History image lifecycle」/「Turn step ledger」/「Large-context latency」节；ADR-0005 / 0012 / 0013。同步于 2026-10-24（回合步骤账本）。
+> 源头：AGENTS.md storage.js / 批E / 「History image lifecycle」/「Turn step ledger」/「Large-context latency」节；ADR-0005 / 0012 / 0013。同步于 2026-11-03（GET_ALL_KEYS lockstep；loadSession 归属指针落锁；溢出 stub 保像素 + 哨兵重识别；provider 行合并与 ping 聚合单点）。同步于 2026-10-24（回合步骤账本）。
 
 >
 > 相关页：[架构](Architecture-zh) · [安全模型](Security-Model-zh)

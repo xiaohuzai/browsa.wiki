@@ -30,8 +30,9 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 
 ## 页面配图下载的 SSRF 门禁与 storage 锁（2026-10-23）
 
-- **配图 URL 是页面内容**：文章 Markdown 里的 `![alt](url)` 可以指向任何地址，扩展 SW 裸 fetch 会替页面发请求——恶意页可借此探测/打内网（云 metadata 169.254.169.254、内网管理面）。`lib/page-images.js` 的 `isBlockedPageImageUrl` 在下载前拦截：私网 IPv4 全段（含 CGNAT 100.64/10、link-local 169.254/16）、IPv6 内部段整类（fc00::/7、fe80::/10、`::ffff:` mapped 的点分与十六进制两种写法）、`localhost`/`*.localhost`/`metadata.google.internal`/`*.internal` 等私网后缀、单标签主机、URL 内嵌凭据。配套 `redirect:'error'`（manual redirect 读不到 Location，逐跳校验不可行）、`credentials:'omit'` + `no-referrer`、content-type 前置检查、流式量尺寸超限立即 cancel。被拦按下载失败 fail-open：正文保留 `![alt](url)`。DNS rebinding 不在门内（SW 拿不到解析结果）。借鉴 usememos/web-clipper 的附件下载防护。
+- **配图 URL 是页面内容**：文章 Markdown 里的 `![alt](url)` 可以指向任何地址，扩展 SW 裸 fetch 会替页面发请求——恶意页可借此探测/打内网（云 metadata 169.254.169.254、内网管理面）。`lib/page-images.js` 的 `isBlockedPageImageUrl` 在下载前拦截：私网 IPv4 全段（含 CGNAT 100.64/10、link-local 169.254/16）、IPv6 内部段整类（fc00::/7、fe80::/10、`::ffff:` mapped 的点分与十六进制两种写法）、`localhost`/`*.localhost`/`metadata.google.internal`/`*.internal` 等私网后缀、单标签主机、URL 内嵌凭据。**2026-11-03 加固**：后缀检查前先剥尾点 FQDN（`metadata.google.internal.` / `localhost.` 曾绕过），`::`/16 整类拦截（`[::127.0.0.1]` 解析为 `::7f00:1`，是旧分类漏掉的 IPv4-translated loopback——均实证复现）。同一包络现在也服务 X syndication 配图下载（`site-fallbacks.js` 复用带门的 `fetchImageAsDataURL`，替代裸 fetch + 无量上限 `blob()`）。配套 `redirect:'error'`（manual redirect 读不到 Location，逐跳校验不可行）、`credentials:'omit'` + `no-referrer`、content-type 前置检查、流式量尺寸超限立即 cancel。被拦按下载失败 fail-open：正文保留 `![alt](url)`。DNS rebinding 不在门内（SW 拿不到解析结果）。借鉴 usememos/web-clipper 的附件下载防护。
 - **storage.local 只对扩展页面开放**：MV3 里 content script 默认可读 storage.local（内含各家 provider API key 与全部历史）。background 启动即 `setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'})`；content script 的设置需求一律走消息（selection-toolbar 经 `CONTENT_SETTINGS_GET` 获取 + background 广播 `CONTENT_SETTINGS`），`lib/content-scripts/` 任何文件不得引 `chrome.storage`（security-contracts 源码 pin）。
+- **页面→SW 的 relay 有类型白名单（2026-11-03）**：site-relay 与页面共享 ISOLATED world 的 postMessage 通道，而 `handle()` 没有 sender 类型门——敌意页面曾可经不设防的 relay 伪造 `CLEAR_HISTORY` / `APPROVAL_RESPOND`。site-relay.js 的 `RELAY_TYPES` 只转发站点数据词汇。白名单是 `SITE_MESSAGE_MAP` 键的手抄副本（ISOLATED world 不能 import SW 注册表），所以 `site-relay-lockstep` 钉**双向集合相等**——只钉子集会让白名单悄悄扩进一个特权 type 而测试全绿（变异验证过）。更深的信封重设计（单一 `SITE_DATA` 类型、只查注册表分派）体检时已提出、刻意暂缓：白名单刚落地，三份清单的同步负担现在有测试钉住。
 
 ---
 
@@ -48,6 +49,7 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 
 - 点 cookie 同意按钮：容器门 + 危险词否决（购买/删除/支付/清除/重置…中英）。
 - 展开 read-more：**不点任何可导航的 `<a href>`**（真事故：品牌链接导致 mid-attach 跳页）；chrome 区排除（nav/aside/[role=…]，GitHub 巨型菜单与 labuladong 事故各加固一轮）；点开后弹出的对话框按取消文案关闭并终止本轮。
+- **点击安全策略是有单一 owner 的数据（2026-11-03）**：危险词表与 chrome 排除选择器此前手抄在四个注入函数里（漂移真实发生过一次——clickIndexed 停在旧短表），靠源码文本 lockstep 守一致。现在是 page-extractor.js 的模块级常量，经 `executeScript` 的 `args` 注入——ADR-0009 禁的是共享兄弟**函数**（只序列化一个函数体），不禁可序列化的**数据**，且 `inject(args)` 通道本就存在。**否决谓词读与枚举器相同的标签面**：`interactiveSnapshot` 按 aria-label 给控件编号，所以 `clickIndexed`/`safeClick` 按 textContent + aria-label 双重否决——空文字的 `<button aria-label="删除账户">` 曾被编号、喂给模型并点击，否决全程失明（已复现；点击带用户 Cookie 执行）。
 - 滚动加载**信号门控**（有懒加载/虚拟列表信号才滚）；滚动用 `opacity:0` 抑制绘制（不用 visibility——会被页面自己的 reveal 编排卡死）；scrollY 恒恢复。
 - GitHub `/blob/` 直接走 raw fast-path，跳过页面自动化（菜单污染克隆 DOM 的真案例）。
 
@@ -63,7 +65,7 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 
 ---
 
-> 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-10-23。
+> 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-11-03（SSRF 尾点/`::` 加固 + syndication 包络复用；site-relay 类型白名单 + 相等 lockstep；点击安全策略作为注入数据 + aria-label 否决面）。同步于 2026-10-23。
 
 >
 > 相关页：[渲染管线](Rendering-Pipeline-zh) · [架构](Architecture-zh)

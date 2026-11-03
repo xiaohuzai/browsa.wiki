@@ -15,7 +15,7 @@ The Markdown → trusted-HTML pipeline for assistant bubbles lives in `lib/sidep
 ## Streaming: block commit (ADR-0011)
 
 - `renderStreamingSafe` (sync) handles only the tail each frame; **completed markdown blocks commit once** (`findStreamingBlockBoundary`: blank-line boundary, outside fences, next line not a list item) and only the open tail re-parses — O(n²) becomes O(n). Open fences take a fast path (`<pre><code>` via textContent, zero marked calls).
-- The reveal pacer is vendored `markstream-core` (`makeStreamRenderer` returns a closure; **`.destroy()` before reassigning it**). DONE re-renders the full text via `renderSafe` (KaTeX + final think blocks), fixing any streaming approximation.
+- The reveal pacer is vendored `markstream-core` (`makeStreamRenderer` returns a closure; **`.destroy()` before reassigning it**). DONE re-renders the full text via `renderSafe` (KaTeX + final think blocks), fixing any streaming approximation. **Terminal parity (2026-11-03)**: non-ABORTED ERROR and user cancel finalize through the same `finishBubble` path (live-think residue, missing decorations and image-size replay were the drift); every innerHTML replacement of a settled bubble goes through detail-thread's `swapBubbleContent` transaction so nested 追问 cards and quote highlights survive (see Architecture → the 2026-11-03 review).
 - History renders lazily: an IntersectionObserver upgrades bubbles as they near the scrollport; `content-visibility:auto` only under `.cv-settled` (double-rAF) — never during initial layout/scroll.
 - KaTeX offload: `katex-threshold.js` decides worker vs sync; the worker batches per message, caches, and falls back to sync on failure.
 
@@ -128,7 +128,7 @@ Tests: `lib-render.test.mjs` (direction / allowlist / error classification / pun
 
 ---
 
-> Source of truth: AGENTS.md "sidepanel.js module split" (render.js / mermaid-utils / chem / dot), "Renderer-vendor audit", 批B/批C invariants; ADR-0008 / 0010 / 0011. Synced 2026-10-21 (source-figure citation rule). Synced 2026-10-19 (mermaid host-responsibilities pass).
+> Source of truth: AGENTS.md "sidepanel.js module split" (render.js / mermaid-utils / chem / dot), "Renderer-vendor audit", 批B/批C invariants; ADR-0008 / 0010 / 0011. Synced 2026-11-03 (terminal finishBubble parity for ERROR/cancel; swapBubbleContent transaction). Synced 2026-10-21 (source-figure citation rule). Synced 2026-10-19 (mermaid host-responsibilities pass).
 
 >
 > Related: [Security Model](Security-Model) · [Architecture](Architecture) · [Design Decisions](Design-Decisions)

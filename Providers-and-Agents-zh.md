@@ -4,7 +4,7 @@
 
 ## 四种 wire protocol（apiStyle）
 
-`lib/llm-client.js` 是协议层。四条流共用一个 `openSSEStream()` 骨架（fetch / 错误分类 / 预算协商 / abort / SSE 切帧 / 收尾），每协议只留 `buildRequest` + 纯事件解析；SSE `data:` 载荷抽取单份（`sseDataPayload`，多行 data 合法拼接）：
+`lib/llm-client.js` 是协议层。四条流共用一个 `openSSEStream()` 骨架（fetch / 错误分类 / 预算协商 / abort / SSE 切帧 / 收尾），每协议只留 `buildRequest` + 纯事件解析；SSE `data:` 载荷抽取单份（`sseDataPayload`，多行 data 合法拼接；2026-11-03 起住在 `lib/sse-reader.js`——叶子传输不该反向 import 协议模块，llm-client re-export）：
 
 | apiStyle | 端点 | 备注 |
 |---|---|---|
@@ -14,6 +14,8 @@
 | `runs` | Hermes `/v1/runs` | agent 协议：审批/澄清/工具/思考事件 |
 
 `thinking: 'inline' | 'omit'`（默认 omit）控制推理文本是否包进一个 `<thinking>` 块内联在 delta 流里；**只有主聊天与追问卡用 inline**。runs 的 `reasoning.available` 是答案重放不是思考，echo guard 必须丢弃（ADR-0004）。
+
+**取消判定只有一个 owner（2026-11-03）。** `lib/abort-error.js` 的 `isAbortError(signal, e)` 是 chat 与 subchat 共用的消费侧谓词：`signal?.aborted` 权威（裸字符串 reason 如 `abort('user-cancel')` 让 fetch 以字符串本身 reject——没有 `.name`），`AbortError` name 命中盖嵌套超时 controller，**故意不做文案兜底**（`/aborted/i` 正则曾把含 "aborted" 的真实 provider 错误误判为用户取消）。生产侧 llm-client 的 `classifyFetchAbort(e, signal)` 是 fetch catch 归一单份（此前四份手抄）；bridge/opencode 内层 `abort()` 刻意不带 reason，让外层字符串 reason 活过二跳分类。新协议 adapter 继承契约而不是重抄一遍。Tests：`abort`、`llm-client-fetch-abort`、`bridge-client`、`subchat`。
 
 ## 回合请求阶梯
 
@@ -130,7 +132,7 @@ ZCode 是闭源桌面 agent，**没有 ACP**。它的机器面只有 headless `-
 
 ---
 
-> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-10-15（审批卡并发堆叠）。
+> 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-11-03（取消判定单点；sseDataPayload 移居 sse-reader）。同步于 2026-10-15（审批卡并发堆叠）。
 
 >
 > 相关页：[架构](Architecture-zh) · [ASR 与视频分析](ASR-and-Video-Analysis-zh) · [设计决策](Design-Decisions-zh)

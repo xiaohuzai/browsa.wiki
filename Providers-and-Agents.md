@@ -4,7 +4,7 @@
 
 ## Four wire protocols (apiStyle)
 
-`lib/llm-client.js` is the protocol layer. All four streams share one `openSseStream()` skeleton (fetch / error classification / budget negotiation / abort / SSE framing / finalization); each protocol keeps only `buildRequest` + pure event parsers. SSE `data:` payload extraction is single-sourced (`sseDataPayload`, multi-data-line join per spec):
+`lib/llm-client.js` is the protocol layer. All four streams share one `openSseStream()` skeleton (fetch / error classification / budget negotiation / abort / SSE framing / finalization); each protocol keeps only `buildRequest` + pure event parsers. SSE `data:` payload extraction is single-sourced (`sseDataPayload`, multi-data-line join per spec; lives in `lib/sse-reader.js` since 2026-11-03 — the leaf transport must not import the protocol module, llm-client re-exports it):
 
 | apiStyle | Endpoint | Notes |
 |---|---|---|
@@ -14,6 +14,8 @@
 | `runs` | Hermes `/v1/runs` | agent protocol: approvals / clarifications / tools / thinking events |
 
 `thinking: 'inline' | 'omit'` (default omit) controls whether reasoning text rides ONE `<thinking>` block inline in the delta stream; **only the main chat and detail thread use inline**. The runs `reasoning.available` field is an answer replay, not thinking — the echo guard must drop it (ADR-0004).
+
+**Abort classification has one owner (2026-11-03).** `lib/abort-error.js`'s `isAbortError(signal, e)` is the consumer-side predicate for BOTH chat and subchat: `signal?.aborted` is authoritative (a bare string reason like `abort('user-cancel')` rejects fetch with the string itself — no `.name`), the `AbortError` name check covers nested timeout controllers, and there is deliberately no message-text fallback (a `/aborted/i` regex once misclassified real provider errors containing "aborted" as user cancels). Producer-side, `classifyFetchAbort(e, signal)` in llm-client is the single fetch-catch normalization (four hand-copies before); the bridge/opencode inner `abort()` deliberately carries no reason so the outer string reason survives the two-hop classification. A new protocol adapter inherits the contract instead of re-copying it. Tests: `abort`, `llm-client-fetch-abort`, `bridge-client`, `subchat`.
 
 ## The turn-request ladder
 
@@ -102,7 +104,7 @@ ZCode is a closed-source desktop agent with **no ACP**. Its machine surfaces are
 
 ---
 
-> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-10-15 (approval stacking).
+> Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-11-03 (abort classification single owner; sseDataPayload moved to sse-reader). Synced 2026-10-15 (approval stacking).
 
 >
 > Related: [Architecture](Architecture) · [ASR and Video Analysis](ASR-and-Video-Analysis) · [Design Decisions](Design-Decisions)
