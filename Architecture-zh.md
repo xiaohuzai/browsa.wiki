@@ -204,6 +204,30 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 
 **durable 回合同批加固。** `pushChunk` 在 bg 门**之前**记终态 tombstone（后台化的流曾在切回时搁浅）；`readDurableTurns` 跳过活回合（SW 醒来竞态曾删掉新回合的镜像）；溢出续写从裁剪后的 `activeHistory` 重建而非原始 `sendHistory`（续写曾再次溢出被静默吞掉）。
 
+## 2026-11-05 复审（四路审查，30 项修复）
+
+第二轮全库体检（四路独立审查：SW 核心 / 协议+存储 / 面板 / 抽取+站点，每条发现先对代码核实再写先红后绿测试）。2026-11-03 批的缝都守住了；残留的是**半应用的不变量**——门在孪生的一侧修了、另一侧漏了。以下裁决未来不得静默回退：
+
+**身份门覆盖推送与注册、两个 handler 对称。** 主聊五个审批/澄清闭包与 RETRY/TOOL_PROGRESS/TS_STATUS 推送此前缺 subchat 已有的 `ownsStream()` 门——被取代旧回合的审批卡进了新回合端口/PEEK，RETRY 经面板 `onRetry` 擦掉新气泡。abort 路径的 `stopHermesRun(ownRunRecord || activeRunIds.get(tabId))` 兜底与自家注释相抵：per-tab 槽可能属并发新回合，现在只认 `ownRunRecord`。subchat 五处会话 map `setBounded`（opencode/squilla create、bridge onSessionId、hermes create、onRunId）全部先查 `owned()`——create 调用无 signal，stop→resend 后迟到 resolve 曾覆盖新回合会话 id、续进已中止的服务端线程。Tests: `chat-turn-ownership`、`subchat`、`abort`。
+
+**路由旗标即时进 durable 镜像。** `REASSIGN_STREAM_SESSION`/`STREAM_PEEK` 改 `bg`/`originSessionId` 后立即 `scheduleDurableTurnFlush`——flush 此前只随 delta/tool-step，静默窗（等审批/长工具）被后台化的回合在 storage.session 里仍是 `bg:false, origin:''`，SW 死亡收尸进 LIVE history，正是 REASSIGN 要防的泄漏。`salvageDurableTurns` 在 `persistTurnEntry` 抛错（quota/锁）时**保留** durable 记录——旧代码写失败仍删唯一副本。Tests: `inflight-turn-salvage`。
+
+**协议真值：不看长度、按行认名、容忍 CR。** ① `run.completed` 分歧时无条件下发 daemon 汇总 output——`output.length > messageTextLen` 门曾整段丢弃更短的改写答案（27 字旁白压过 18 字真答案）；落库/DONE 文本 = 纯权威 output（`parserState.authoritativeOutput`），不带旁白。② `makeChatEventHooks` 只按 `sseEventName(event)` 精确匹配——全文 `includes('event: …')`/正则曾吞掉**引用** Hermes 事件名的正文（问协议本身的开发者丢了答案）。③ 两个 SSE 读 loop 都归一 lone CR（规范：CR/LF/CRLF 皆合法），保留 pendingCR 边界持留——CR 分隔的流此前静默 `full=''`。④ opencode 的 abort 监听挂在 prompt POST **之前**（服务端异步受理；POST 在途 abort 让 apiFetch 先 reject 抛出、监听从未注册——agent 无头续跑）。⑤ bridge 服务端 `aborted` 终局抛 AbortError（对齐 runs 的 `run.cancelled`），不再把残片当成功 DONE 返回。Tests: `runs-api`、`llm-client-chat-reasoning`、`sse-reader`、`opencode-client`、`bridge-client`。
+
+**时间戳重写按值找转写稿。** `buildTimestampRewriteHistory` 只匹配 `role==='user'` 且 `videoSrc.url`+`platform` 相等的 attach 条目——对象 `===` 曾命中上一轮 assistant 的盖章（storage 往返后是不同对象），重写请求只带旧回复不带转写稿，模型只能编造时间戳。Test: `chat-handler-internals`。
+
+**Shorts 放宽补齐每一层。** 2026-10-20 的路径形 videoId（`/shorts|live|embed|v/<id>`）到了提取门与 `youtubeVideoIdFromLocation`，却漏了 ASR 移交（两个注入 func）、ASR_FRESH_URLS 自愈与 `videoAssetId`（Shorts 上传缓存键为空）——四处现全认路径形。pot 流 ASR 分支此前硬编码 `videoDurationSec:0`，90% 截断/完整度守卫在最常走的路上被关；player 响应捕获现在把 `lengthSeconds` 随流缓存（`__browsaPlayerDurationCache`），pot 分支读它。Tests: `attach-asr-closure`、`lib-attach-asr`。
+
+**权威站点否决标记覆盖旁路合成器。** XHS（xhr 快路/DOM 路/重定位路）与飞书结果现在都盖 `siteSynthesized`——auto 的 <200 字符 jina 回退曾用更长的登录墙垃圾顶掉图多字少笔记/短文档（2026-10-16 短推文 bug 的同型姊妹）。YouTube/Bilibili 主动兜底 URL 门补上 X 2026-10-21 同款 host 锚（`evil.com/youtube.com/watch?v=…` 不再注入）。小宇宙缓存新鲜度门覆盖 `eid`（SPA 换集不重发 API 时曾以 B 集缓存键附 A 集音频、污染 30 天 Ark 缓存）。四个站点脚本顶层 `const siteCommon`（及 youtube 的 `BROWSA_CACHE_MAX`）改 `var`——SITES.md 重注入不变量，现对每个 `*-content-script.js` 有 pin。Tests: `page-extractor`、`lib-feishu-extractor`、`attach-page-video-fallback`、`site-synthesizers`、`site-content-scripts`。
+
+**面板：按身份找，不按相邻猜。** `closeDetailThreadsIn` 扫过 DONE chrome 兄弟（token-usage / msg-action-row / choice-request）——流中开的卡被 usage chip 隔开后曾躲过消息删除、以孤儿卡复活。`showToolProgress`/`clearToolProgress` 扫过 `live-think` 块（渲染器把它插在进度行与气泡之间；DONE 留孤儿进度行、二次推送叠行）。追问卡粘贴门经 `ingestImageFiles` 的 `alreadyCommitted` 计入 `quotedImages`（引用图每轮随发；过了门的粘贴曾被 SW `pickTurnImages` 静默裁掉）。卡 `unload` dispose 拖拽并封旧闭包（`closed=true` + 清 saveTimer）——拖拽中 renderHistory 卸载曾让旧 mouseup 复活已删记录；`dispose()` 不再触发 resize 回调。`stopTurn` 首个 await 前认领结局（`inFlight=false`），`fail()` 对已被认领的回合 no-op——迟到 ERROR 曾二次弹掉 user 轮破坏 wire 交替。字幕抽屉刷新后对行重跑搜索（`_moveSearch` 曾越界抛错）。msg-search 不进 `svg`/`.katex` 包 `<mark>`（SVG 里的 HTML mark 不渲染——图标签整段消失）。会话重命名 Esc stopPropagation（取消重命名曾连抽屉一起关）。Tests: `lib-detail-thread-persist`、`lib-turn-chrome`（新增）、`lib-image-budget`、`lib-transcript-drawer`、`lib-msg-search`、`lib-sessions-ui`。
+
+**小硬化。** mermaid-repair 带 `AbortSignal.timeout(60s)`（挂起 provider 曾把按钮钉到 SW 死——approval-relay 的 RELAY_TIMEOUT_MS 先例）；jina fetch 30s / GitHub raw fetch 10s 超时；qwen 任务轮询 sleep resolve 时摘 abort 监听（长任务曾累积数百闭包）；options ASR 未知供应商兜底读注册表默认（storage 归一为 qwen，UI 却显示 ark 配 qwen 字段）；provider 行级写收进 `storage.mutateProviders`——pingStates 链锁 + Web Locks 模式（`detail-thread-store` 先例），两个设置页签/快速连存不再交错 get→merge→set。Tests: `mermaid-repair`、`lib-github-extraction`、`options-provider-concurrent`。
+
+**只报告不修（刻意）。** X syndication token 进制：真机探测端点当前对 base-6/base-36 token 应答一致（id=20 两者皆 200，已删推文两者皆 404）——公式确系 react-tweet `toString(6**2)` 误写为 `toString(6)`，但改了今天无可观测收益，留注不动。从 chat 请求体剥存储元数据键（providerLabel/videoSrc/…）与 2026-10-14 历史逐字随行 KV 裁决正面冲突——须用户拍板，不是审计能自行修的。YouTube stage2b 对 WEB pot URL 的 `fmt=json3` 改写不动（「阶梯勿乱动」裁决；该路是死胡同兜底）。
+
+套件：2274 → 2306 全绿；check-compat 过。
+
 ## 2026-10-20 UI/UX 视觉审计（截图驱动）
 
 这一轮不是「换皮」，是**把真实面板渲染出来逐帧找问题**：Chrome 无头渲染 dev-preview 的侧栏，420px 窄栏取多滚动位截图，再用 DOM 几何断言核对每一条结论。发现的全是真缺陷，不是审美偏好。
