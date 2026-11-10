@@ -80,6 +80,16 @@ agent 的危险操作审批与反问澄清经 `lib/handlers/approval-relay.js` �
 
 `thinking` 选项（2026-09-11）：三条无状态流都接受 `thinking: 'inline'|'omit'`（默认 `'omit'`）——'inline' 把推理 run 包成 delta 流里**一个**内联 `<thinking>…</thinking>` 块。**只有** chat-handler 和 subchat-handler 传 `thinking:'inline'`（主聊天 + 追问卡要活折叠块）；其余消费者（attach-summarizer / mermaid-repair / selection-explain / agentic-extract）保持 omit 默认——输出必须是干净文本，勿翻默认。
 
+## 按模型思考档位：就近拟合、拒绝恢复、目录导入（2026-11-09）
+
+机制移植自 magpie（yetone/magpie：models.dev 档位 + 就近拟合 + 拒绝学习），按 ADR-0003 只取**技术**、不搬注册表。
+
+`lib/reasoning-levels.js` 只凭模型 id 回答两件事：它说哪套档位词表、每个档位按 API 方言（`chat` / `responses` / `anthropic`）变成什么 wire 字段。两张有序规则表，**最后命中者胜**且刻意没有 catch-all——未知模型保持惰性（picker 无档位、请求不发任何字段）。词表优先级：用户 `modelLevels[model]` > 内置规则 > 导入的 models.dev 目录 > 无。字段映射独立解析：命中规则用规则 maps；词表来自用户/目录（无规则）时用 `DEFAULT_MAPS`（chat 默认是 thinking + enable_thinking + reasoning_effort + reasoning 四形状霰弹——严格网关拒绝时由下面的恢复路径兜底）。生效档位：`reasoningByModel[model]` > 卡级 `reasoningDefault` > `auto`；档位不在该模型词表内时**吸附到唯一规范阶梯**（`none,minimal,low,medium,high,xhigh,max`）的最近一档，平局**向上**，off 档只在用户显式选关闭时才出现——过期的档位**绝不**被静默变成「什么都不发」。`auto` 语义不变（不发）；`provider.reasoningRaw`（JSON）仍最后合并，作为未知厂商的逃生口。
+
+**拒绝恢复（2026-11-09）**：供应商不接受 reasoning/thinking 请求体字段时以 400/422 点名（`Unsupported parameter: reasoning`）。`isReasoningRejection` 要求**锚定**的状态前缀（`HTTP 400:` / `/v1/messages HTTP 422:`）+ 字段词 + 拒绝词——500/502 响应体里引用上游 400 的文本**不**匹配；`ProviderAPIError` 门把 bridge/opencode 的裸 Error 排除在外。命中后 CHAT 一次性剥掉**整个** reasoning 对象（绝不删单个键——anthropic 方言的 `thinking` 就是这个对象本身），不消耗瞬态重试阶梯地重发一次，并且**只在剥字段重试真的成功之后**才把 provider+model 写进 `chrome.storage.session`（`browsa.reasoningRejected`，上限 64，按插入序驱逐）——一次网关抖动不得让一个模型整个会话都发不了档位。SUBCHAT 只读同一记忆做**预抑制**（ADR-0007 保持其单发路径）。`isStatelessProvider`（provider-resolver）是「该 provider 是否携带 reasoning 字段」的唯一门：剥字段重试、记忆读取、约 200KB 的目录读取全部走它，任何 agent kind 都不为这些买单；bridge 图片上限 400 门原样未动。
+
+**models.dev 目录导入（2026-11-09）**：设置页可**点击**导入 `https://models.dev/api.json`——绝不后台拉取、绝不每轮拉取；没导入 = 行为逐字节不变。`lib/model-catalog.js` 把它蒸馏成 `{version, fetchedAt, models: {id → 档位表}}`（约 4k 键、约 200KB），存放在一个**定向读键**里且**不进 `GET_ALL_KEYS`**（目录读取绝不能搭每轮 `getAll` 的车）。投票按 **canonical 身份**合并（`canonical_model_id` = 同一模型，raw id 与 canonical id 永不打架），同族无词表的模型借用族内最新词表，纯 toggle 模型回落 `disabled/enabled`。目录只喂 picker，绝不改写 provider 配置。卡片 UI 有逐模型覆盖行（`reasoningByModel` / `modelLevels`，Save 时从行 DOM 派生；agent 卡永不写它们）；已存档位若掉出当前词表，作为额外选项保留而不是被改写。
+
 ## 设置页供应商 UI：tab、key、图片、回复铭牌（2026-09）
 
 **Agent 卡合并 tab（2026-09-14，用户两次反馈：设置页 AI 卡片太多 / 未配置的 Hermes 永远常驻）**：agent 组渲染分段类型控件，四个 tab——Agent Bridge / OpenCode / OpenSquilla / Hermes——只显示当前 tab 的卡。**tab 是视图偏好，不是开关**：三张卡仍然完整构建（存储形状与解析层零改动），同时配置 bridge 和 opencode 两个都活着，每个桥端点照旧在侧栏下拉里展开成独立条目。agent 组默认收起（`agentGroupOpened` 为本次会话记住手动展开——点 tab 会重跑 renderProviders，不记就又被折回去）；tab 药丸带金色「已配置」圆点。**DOM/卡片顺序锁死 [bridge, opencode, hermes]**——不按 DEFAULTS 键序、不按组序；options-provider-ping.test.mjs 的顺序 lockstep pin 钉住（改序必改测试）。`localAgentTab` 解析链：显式偏好 → 恰好只配置了一个 → activeProvider **仅当它本身已配置**（全新安装的 activeProvider 是未配置的 hermes——默认落那里正是「Hermes 永远常驻」抱怨的根源）→ bridge 兜底。LLM 组同样 tab 化（2026-09-25）：每个 provider 别名一个 tab + 常驻 `＋` 新增 tab（唯一创建入口——旧的底部添加条没了）；可见 LLM 卡跟随页内存 `llmEditorTab`，**刻意不持久化**。桥 tab 文案 `Agent Bridge`——tab 是**类型**选择器、其余三个是产品名，旧版在 tab 上列 agent 名会被读成「还有三个可切换的 agent」；agent 枚举留在卡片体与侧栏下拉里。
