@@ -358,6 +358,16 @@ LaTeXML 适配的三个坑（都是真机抓到的）：
 
 **handleChat 只拆纯值缝。** 请求构造段（图片预算截断 / history 加载 / videoSrc 扫描 / 系统提示 / createTurnRequest 实例化）整体抽为 `buildChatTurnContext`——它完全位于 initStreamState/chatControllers 之前，零 P0 不变量；流循环与收尾持久化每个候选缝都闭合活跃回合状态，刻意不拆。两处调查后判定 leave it 并记录理由：preExtractCleanup 整体是 func: 注入件（内部嵌套是序列化约束，抽了注入即断）；attach-confirm 五 case 是真实不同管线，非字面量孪生。
 
+## 2026-11-11 深化批（四候选全落地）
+
+**面板模态收拢到 native `<dialog>`。** `openPanelDialog`（lib/sidepanel/ui-utils.js）成为唯一模态缝：确认框、上下文检视器、提示词检视器全走它，焦点陷阱、背景 inert、Esc（cancel→close）、top layer、焦点归还都由平台提供。手写的 role/aria-modal/焦点陷阱/inert/Esc 重造全部删除，两个检视器补上了它们从未有过的 a11y 契约。`.confirm-overlay` 不得回潮——toast 与模态的层级关系现在是结构性的（top layer 高于一切 z-index）。jsdom 无 showModal/close，沿用裁剪/灯箱的 open 属性兜底；scrim = 命中全视口 dialog 包装层本身的点击。Tests: `lib-ui-utils`、`render-contract-lockstep`、`lib-sessions-ui`。
+
+**滚动条迁到标准属性。** `html` 上 `scrollbar-color` / `scrollbar-width: thin`；旧的 `::-webkit-scrollbar` 4px 规则只保留在 `@supports not (scrollbar-color: auto)` 内（minimum_chrome_version 116，标准支持始于 121）。拇指用 `--fg-dim` 保证 ≥3:1 对比度（WCAG 1.4.11）。选择器写 `html` 而非 `:root`——排版 lockstep 读的是首个 `:root` 块。
+
+**选区追问按钮：特性门后的锚定定位。** `CSS.supports('anchor-name')` / `position-anchor` 存在时（Chrome 125+），选区 rect 处的零尺寸标记成为锚，按钮用 `anchor()` inset + `position-try-fallbacks: flip-block, flip-inline`——贴近视口底部时翻到选区上方而不是被裁。旧构建保持内联 rect 路径。刻意不用 popover：light dismiss 会在 mousedown 读选区前清掉它。真实 Chrome 已验证（翻转 + 6px 间距）；jsdom 钉住两条分支。Tests: `lib-detail-thread`。
+
+**聊天重试阶梯成为纯决策模块。** `lib/handlers/chat-failure-ladder.js` 拥有判决顺序（abort > strip-reasoning > stub-overflow > 瞬态重试 > fail）与一次性预算；handler 只执行副作用（push/reset/rebuild/成功后落库），所有 P0 所有权门原样不动。reasoning 判决仍先于 overflow（更具体）；stub 无改动时带着已花预算回到同一分类器——与旧内联阶梯的 fall-through 完全一致。subchat 有意留在阶梯之外（ADR-0007）。Tests: `chat-failure-ladder`（表驱动）、`chat-reasoning-rejection`、`chat-turn-ownership`。
+
 **ASR 选流规则纯函数化。** buildAsrPendingCtx 的截断流拒绝（-10% 容差）/ codec 优先级（AAC-LC > 未知 > HE-AAC）/ 完整>未知>全部三层**互斥**回退（取胜出层整体——截断流是排除而非降级到队尾，测试曾在此校准语义误读）/ 视频候选降序 / durl 合流，抽为 `pickAsrStreams(got)`，`test/lib-attach-asr-pending.test.mjs` 直测。
 
 **存储吞错的意图表达。** agent-session 区 14 处裸 `.catch` 收进 `sessionGet/Set/RemoveQuiet` 并注明故意性：session 区是每 boot 重建的缓存，真源是 storage.local 的 agentSessionState 镜像，失败下次 boot 自愈——在此抛错会把可恢复缓存未命中变成回合失败。Quiet, not silent：会真丢数据的 history 写入不走这些助手。
