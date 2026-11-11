@@ -362,7 +362,7 @@ LaTeXML 适配的三个坑（都是真机抓到的）：
 
 **面板模态收拢到 native `<dialog>`。** `openPanelDialog`（lib/sidepanel/ui-utils.js）成为唯一模态缝：确认框、上下文检视器、提示词检视器全走它，焦点陷阱、背景 inert、Esc（cancel→close）、top layer、焦点归还都由平台提供。手写的 role/aria-modal/焦点陷阱/inert/Esc 重造全部删除，两个检视器补上了它们从未有过的 a11y 契约。`.confirm-overlay` 不得回潮——toast 与模态的层级关系现在是结构性的（top layer 高于一切 z-index）。jsdom 无 showModal/close，沿用裁剪/灯箱的 open 属性兜底；scrim = 命中全视口 dialog 包装层本身的点击。Tests: `lib-ui-utils`、`render-contract-lockstep`、`lib-sessions-ui`。
 
-**滚动条迁到标准属性。** `html` 上 `scrollbar-color` / `scrollbar-width: thin`；旧的 `::-webkit-scrollbar` 4px 规则只保留在 `@supports not (scrollbar-color: auto)` 内（minimum_chrome_version 116，标准支持始于 121）。拇指用 `--fg-dim` 保证 ≥3:1 对比度（WCAG 1.4.11）。选择器写 `html` 而非 `:root`——排版 lockstep 读的是首个 `:root` 块。
+**滚动条迁到标准属性。** `*` 上 `scrollbar-color` / `scrollbar-width: thin`——通配是刻意的：`scrollbar-width` 不继承（只写 `html` 会让内层滚动容器停在默认宽度），`scrollbar-color` 才继承。旧的 `::-webkit-scrollbar` 4px 规则只保留在 `@supports not (scrollbar-color: auto)` 内（minimum_chrome_version 116，标准支持始于 121）；`.outline-rail-strip` 之类的类规则仍可覆盖为 `none`。拇指用 `--fg-dim` 保证 ≥3:1 对比度（WCAG 1.4.11）。
 
 **选区追问按钮：特性门后的锚定定位。** `CSS.supports('anchor-name')` / `position-anchor` 存在时（Chrome 125+），选区 rect 处的零尺寸标记成为锚，按钮用 `anchor()` inset + `position-try-fallbacks: flip-block, flip-inline`——贴近视口底部时翻到选区上方而不是被裁。旧构建保持内联 rect 路径。刻意不用 popover：light dismiss 会在 mousedown 读选区前清掉它。真实 Chrome 已验证（翻转 + 6px 间距）；jsdom 钉住两条分支。Tests: `lib-detail-thread`。
 
