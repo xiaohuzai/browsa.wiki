@@ -106,6 +106,20 @@ Bilibili 全不需要这套——`/x/player/wbi/v2` 轨道列表 + CDN 字幕 JS
 
   - **RE-VERIFICATION 2026-09-10 — the 403 did not reproduce, but this does NOT overturn the verdict above, and the sample is n=1.** From a plain Node client (datacenter IP, no logged-in account), a pot-less `c=ANDROID` audio URL returned `206` + data for a 1KB range, 256KB, 2MB and a **full un-ranged GET of the whole 3,449,447-byte file (`http=200`)** — and every suspected trigger was varied with no 403: `Origin: chrome-extension://<id>` (the exact value the DNR rule exists to rewrite), `Origin: null`, `Origin: https://www.youtube.com`, `Referer: https://www.youtube.com/`, and the real YouTube cookie set (`__Secure-YNID`/`VISITOR_INFO1_LIVE`/`YSC`…) read from a live watch page. Its caption URL's `fmt=srv3` shape confirms these were the same `c=ANDROID` pot-less streams the 08-25 logs showed 403ing. **Critical caveat on the sample**: every one of those measurements came from a single video (`dQw4w9WgXcQ`) — the most-served video on the platform, and plausibly special-cased by YouTube. Seven other videos tried in the same session (varied languages/ages/types, incl. the first-ever YouTube upload and a CC-licensed film) all came back `playabilityStatus: UNPLAYABLE` / `This content isn't available, try again later` with **zero** caption tracks, while `dQw4w9WgXcQ` returned its full 6-track list on back-to-back requests (so this is per-video, not rate limiting). Consequence: **caption coverage cannot be sampled from such an environment at all, and a single atypical video proves nothing about normal ones.** **What this does and does not change**: it shows the 403 is not an unconditional property of pot-less URLs, so the original "do NOT invest further" should be read as *"needs a fresh in-browser retest before investing"* rather than *"proven impossible"* — but the 08-25 verdict must still be treated as **unrefuted and unverified**, not as overturned. A retest is cheap and is the only thing that settles it: attach a caption-less YouTube video with the extension loaded and watch whether `downloadAudioBytes` 403s. **Related structural point** (why this feature matters despite YouTube auto-captions): caption-less YouTube videos are common — auto-captions exist only for a limited set of ASR languages and only when speech is detected (music/ambient/no-dialogue → nothing), uploaders can switch them off, and Shorts/long-tail content often has none — so for those videos our own ASR is the only route, not a nice-to-have fallback.
 
+## Offscreen ASR 后台任务（2026-11-11）——关侧栏不中断
+
+长音频转写改在扩展的隐藏文档（`offscreen.html` + `lib/asr-runner.js`）里跑，不再挂在侧栏：关闭面板不再取消「下载 → 转码 → 上传 → 轮询 → 转写」链路。`manifest.json` 增加 `offscreen` 权限；`build/package.mjs` 把两个文件纳入打包。
+
+管线本体单点在 `lib/asr-audio-pipeline.js`，通过 `env` 缝（`progress` / `refreshStreams` / `onTaskSubmitted` / `onStatus` / `onUploaded` / `signal`）注入执行环境——面板路径与 offscreen runner 跑同一份代码，禁止在 `offscreen.js` 里另起一份。
+
+`lib/asr-job-store.js` 用 `chrome.storage.session`（内存态，随浏览器退出消失）保存任务相位、供应商、`taskId`/`fileId` 检查点与进度；**绝不**存 API Key、Cookie 或签名媒体 URL——这些只存在于单次运行的 payload 里。
+
+恢复路径：SW 唤醒/更新与 30 秒看门狗 alarm 都会调用 `resumeActiveAsrJobs()`；扩展更新会销毁 offscreen 文档，因此安装时同样恢复在途任务。有副作用失败只标记 `paused`（绝不自动重试），面板提示重新附加，任务从检查点继续而不是重跑上传。
+
+DNR 头规则是下载生命线：最后一个 navPort 断开时的清扫在 `hasActiveAsrJobs()` 为真时保留 ASR 规则；storage 读取失败时同样**保留**（删掉正在下载的请求头，比留一条陈旧规则给下次启动清扫更糟）。
+
+降级：`chrome.offscreen` 不可用时，面板原地跑同一管线，并明确提示「关闭侧栏会中断」。
+
 ---
 
 > 源头：AGENTS.md「Video ASR subtitles (multi-provider)」节；attach-asr.js / attach-asr-qwen.js / asr-shared.js 头注释。同步于 2026-10-07（百炼适配器落地：omni chat + filetrans 任务 API、热词、原始字节直传、默认供应商翻转）。

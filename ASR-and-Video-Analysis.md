@@ -81,6 +81,20 @@ Uploads carry `expire_at` = now+30d (Ark's max; default was 7d) and semantic fil
 
 **The format regression (second run of the same video)**: the model dropped `[mm:ss]` discipline and emitted native-ASR bare-second stamps (`[0.0]`, `[624.0]`) with 2–3s fragment-per-line output, while speaker/ad/figure rules all worked. Layered fixes: `normalizeAsrTimestamps` converts line-start bare seconds (truncated decimals, >12h rejected) so the drawer and linkify keep working; `transcriptEndSec` independently recognizes line-start bare seconds WITH decimal precision — do NOT feed it normalized lines, mm:ss truncation turned a 4.6s last-stamp into 4s and false-threw the 90% coverage guard; and both prompts now forbid raw seconds and mandate line granularity of one complete sentence (5–20s of speech), not one line per ASR breath segment.
 
+## Offscreen ASR runner (2026-11-11) — long jobs survive the panel
+
+Long audio transcriptions run in an offscreen extension document (`offscreen.html` + `lib/asr-runner.js`), not the side panel: closing the panel no longer cancels the download → transcode → upload → poll chain. `manifest.json` gained the `offscreen` permission; `build/package.mjs` ships both files.
+
+The pipeline itself is single-sourced in `lib/asr-audio-pipeline.js` with an `env` seam (`progress` / `refreshStreams` / `onTaskSubmitted` / `onStatus` / `onUploaded` / `signal`), so the panel path and the offscreen runner execute the exact same code — do not fork it into `offscreen.js`.
+
+`lib/asr-job-store.js` keeps job state in `chrome.storage.session` (memory-backed, dies with the browser): phase, provider, cached `taskId`/`fileId` checkpoints and progress. It never stores API keys, cookies or signed media URLs — those live only in the per-run payload.
+
+Resume paths: SW wake/update and the 30s watchdog alarm call `resumeActiveAsrJobs()`; an extension update tears down the offscreen document, so install-time resume rehydrates mid-flight jobs. Side-effectful failures mark a job `paused` (never auto-retried); the panel tells the user to re-attach and the job resumes from its checkpoint instead of re-uploading.
+
+DNR header rules are the download lifeline: the last-navPort-disconnect sweep keeps ASR rules while `hasActiveAsrJobs()` — and on a storage read error it KEEPS them (deleting a live download's headers is worse than a stale rule for the next startup sweep).
+
+Fallback: when `chrome.offscreen` is unavailable, the panel runs the same pipeline in place with an explicit "closing the sidebar will cancel" notice.
+
 ---
 
 > Source of truth: AGENTS.md "Video ASR subtitles (multi-provider)"; the attach-asr.js / attach-asr-qwen.js / asr-shared.js header comments. Synced 2026-10-07 (Bailian adapter live: omni chat + filetrans task API, hotwords, original-byte upload, default-provider flip).
