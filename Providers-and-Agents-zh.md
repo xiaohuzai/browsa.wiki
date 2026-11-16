@@ -146,7 +146,7 @@ ZCode 是闭源桌面 agent，**没有 ACP**。它的机器面只有 headless `-
 
 `lib/provider-capabilities.js` 的纯函数 `providerContractFor` 集中声明五个已有判定：主聊天协议种类、能否发送思考参数、能否自动摘要附件、能否裁剪附件后重试超限，以及是否使用主聊天会话。它描述 browsa 适配器行为，不承诺底层模型能识图。主聊天的 Hermes > Squilla > OpenCode > Bridge 优先级、追问与单次调用各自的顺序、未知 apiStyle 和旧配置的多 flag 行为都保留；没有新增存储键或网络能力探测。
 
-Bridge 的 `tool.id` 经 `toolCallId` 元数据进入该回合的 steps。ID 仅接受非空字符串，逐字保留，不压缩空白或截断；run、task、审批编号不能冒充工具编号。已证实提供原生工具编号的桥通道先接入，其他通道继续兼容无编号事件。编号关联使同名并行调用可以跨 note、逆序完成，target/summary 不充当身份。没有新 start 的同 ID 终局重放保持幂等，后报失败会更新结果，旧成功终局重放不能擦掉已记录的失败；已完成后显式新 start 可开启同 ID 的下一次调用。完整 started+done 序列重放与真实 ID 复用无法仅凭 ID 区分，因此不承诺整个序列幂等。没有编号时仍只使用原相邻名称规则，不把带编号与不带编号的条目猜配。
+Bridge 的 `tool.id` 经 `toolCallId` 元数据进入该回合的 steps。每次 doStream 在该浏览器回合内递增并捕获 `toolCallScope`，按 `(toolCallScope, toolCallId)` 配对；同一回合的视频时间戳重写等独立桥请求即使复用原生编号，也必须保留不同工具记录。该上下文由调用者提供，不依赖可为空的原生 turnId，不共享全局计数；它只随 steps 存储，不进入模型文本。ID 仅接受非空字符串，逐字保留，不压缩空白或截断；run、task、审批编号不能冒充工具编号。已证实提供原生工具编号的桥通道先接入，其他通道继续兼容无编号事件。编号关联使同名并行调用可以跨 note、逆序完成，target/summary 不充当身份。没有新 start 的同 ID 终局重放保持幂等，后报失败会更新结果，旧成功终局重放不能擦掉已记录的失败；已完成后显式新 start 可开启同 ID 的下一次调用。完整 started+done 序列重放与真实 ID 复用无法仅凭 ID 区分，因此不承诺整个序列幂等。没有编号时仍只使用原相邻名称规则，不把带编号与不带编号的条目猜配。
 
 `pushTurnStep` 的返回值是账本是否变动，新增和原地结果更新都触发防抖的 durable flush。真实 handler 测试使用逐次 structuredClone 的 storage 桩：先持久化 started，再在零文字 delta 下收到 failed，恢复记录和最终助手条目必须保存原 ID 与失败结果。步骤 ID 不进入模型面的注记，原有历史逐字与三轮前缀契约不变。原始协议的取消、审批等待、专用追问会话和正文/思考渲染本批保持原语义；后续统一需先通过这些契约测试。
 
