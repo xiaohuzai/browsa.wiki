@@ -112,6 +112,23 @@ ZCode is a closed-source desktop agent with **no ACP**. Its machine surfaces are
 
 **Docs coverage**: browsa README (zh/en authoritative, five best-effort), landing pages (seven languages), the guide's provider page (zh/en), and the bridge's own README/docs/agents/site.
 
+## Development branch: adapter capabilities and tool IDs (2026-11-16)
+
+This section records work on dev, pending the user's approval to merge into main; it does not describe a new released interface. The change borrows AG-UI's capability/event design to clarify internal boundaries. It adds no AG-UI SDK, server protocol changes, or local proxy service.
+
+The pure `providerContractFor` function in `lib/provider-capabilities.js` centralizes five existing decisions: main-chat protocol kind, reasoning-body eligibility, attachment summarization, context-overflow rescue, and main-chat session use. These describe browsa's adapter behavior, not a model's vision support. Main-chat precedence (Hermes > Squilla > OpenCode > Bridge), the separate subchat and one-shot orders, unknown apiStyle values, and legacy overlapping flags retain their existing behavior. No storage keys or network discovery are added.
+
+Bridge `tool.id` reaches turn steps as `toolCallId`. Only nonblank strings are accepted and their bytes are preserved, without trimming or clipping. Run, task and approval IDs are not tool IDs. The verified bridge channel supplies native identities; other channels retain their no-ID compatibility path. IDs pair same-name parallel calls across notes and out-of-order completion; target/summary labels are not identity. Replayed terminal events without a new start are idempotent, with a later failure updating the outcome and old success replays unable to erase that failure. An explicit start after completion can reuse an ID for a new invocation. An entire started-plus-done replay is indistinguishable from genuine ID reuse using only the ID, so whole-sequence idempotence is not promised. Without IDs the original adjacent-name rule remains, and identified/unidentified entries are never guessed into the same call.
+
+`pushTurnStep` reports whether the ledger changed, so both additions and in-place outcome updates schedule a debounced durable flush. A real-handler test uses structuredClone storage mocks: persist started, then receive failed with no text delta, and verify the durable record and final assistant entry retain the native ID and failure. IDs never appear in model-facing annotations; verbatim history and real three-turn prefix behavior remain intact. Native cancellation, approval waiting, dedicated subchat sessions and answer/reasoning rendering keep their current semantics; further unification must first preserve these contracts.
+
+### Historical verification notes moved from handlers/AGENTS.md
+
+These are historical results from 2026-10-23, not a claim of fresh browser verification for this change. The original ledger suites covered field stripping (five failing mutants), missing assistant annotations (three), moving notes to the current user turn (one), backfill omission (one), target-based matching (two), and collapsing all completed calls (one). Changing the ledger requires mutation checks, not green tests alone. Two prior false positives came from accidentally deleting the request-field test group and from comparing only two calls with the same history instead of real consecutive turns.
+
+The historical Playwright check used the real unpacked extension and mock bridge/LLM services (11/11). A started-to-failed pair had to remain one failed entry despite the changed detail suffix. A later LLM request included the failed-command annotation, never the steps field. Consecutive user/assistant sequences were compared as role/content pairs, because JSON object-key order is not the wire contract.
+
+
 ---
 
 > Source of truth: AGENTS.md "Provider API styles", chat/subchat-handler, provider-resolver, per-agent sections; ADR-0004 / 0007 / 0010. Synced 2026-11-03 (abort classification single owner; sseDataPayload moved to sse-reader). Synced 2026-10-15 (approval stacking).

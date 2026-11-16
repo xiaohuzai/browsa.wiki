@@ -140,6 +140,25 @@ ZCode 是闭源桌面 agent，**没有 ACP**。它的机器面只有 headless `-
 
 **Multi-agent on one card + images (2026-09-08; per-row editor 2026-09-09)**: the bridge daemon's `serve --config` mode runs ONE bridge per agent, each on its own port with the agent's name in `/health.agent` — the options card models this as a PER-ROW endpoint editor (one row = one bridge URL + an optional alias field; ＋ Add agent appends, ✕ removes with a fresh empty row always taking the last row's place so the card never renders rowless; the v1 comma-separated Base URL input was user-rejected as unusable). Row inputs carry `data-bridge-*` on purpose — `readCard` only harvests `[data-k]`, and `saveCard`'s bridge branch reads the rows itself, normalizing each via `normalizeBridgeUrl` (must skip EMPTY raw inputs first: `normalizeBridgeUrl('')` returns the DEFAULT address, not '' — an unfiltered empty row would silently become a real endpoint) into the SAME `models` slot LLM multi-model cards use (URLs, not model ids; `provider.model`/`baseUrl` stay = first endpoint so legacy consumers don't move), with `activeModel` holding the dropdown-selected endpoint URL. Rendering falls back to splitting a legacy comma-joined `baseUrl` (configs saved before the row editor) via `bridgeEndpointRows`. `resolveBridgeEndpoint(provider, all)` (provider-resolver.js, = `resolveChatModel` semantics under a bridge-honest name) picks the per-turn endpoint in chat-handler + subchat-handler; session ids are keyed PER ENDPOINT (`bridgeSessionId_<provider>__<sanitized-url>`; `clearBridgeSessionId(provider)` wipes the legacy key + every endpoint key). Aliases are WYSIWYG — the alias field is the truth: whatever is in the box is used, and Ping's `/health.agent` discovery fills ONLY empty rows (typed aliases are never overwritten; to re-discover a renamed agent, clear the alias and Ping again — discovered values are deliberately NOT preserved by `saveCard` for empty fields, and discovery additionally writes back into the visible empty inputs so what you see is what the next Save persists). They persist as `provider.bridgeAgents = {url: alias}` — `populateProviderSelect` expands the bridge card into one dropdown entry per endpoint labeled with the alias (fallback `host:port` when never pinged). Ping with zero endpoints fails fast with an instructional error (the pre-guard exists because a zero-row ping used to surface as the leaked string `no agent-bridge at undefined`). **API keys are PER ENDPOINT** (2026-09-09, user-reported flaw of the first row-editor pass: one card-level key silently assumed every bridge shares a token): each row carries its own key input (password + per-row eye toggle, two-line row layout because the options page is 660px wide), persisted as `provider.bridgeApiKeys = {url: key}` with `provider.apiKey` still written = the FIRST endpoint's key so legacy consumers/old configs keep working. `resolveBridgeApiKey(provider, endpoint)` (provider-resolver.js) is the ONLY runtime reader — bridgeStream + the approval-relay `pendingApprovals` entry in chat-handler and the subchat bridge call all resolve per endpoint.
 
+## 开发分支：适配器能力与工具编号（2026-11-16）
+
+本节记录 dev 分支上的实现，尚待用户批准合入 main；不是已发布版本的新接口。AG-UI 的能力/事件设计用于整理内部边界，本批不引入 AG-UI SDK，也不改变任何服务端协议或增加本地中转服务。
+
+`lib/provider-capabilities.js` 的纯函数 `providerContractFor` 集中声明五个已有判定：主聊天协议种类、能否发送思考参数、能否自动摘要附件、能否裁剪附件后重试超限，以及是否使用主聊天会话。它描述 browsa 适配器行为，不承诺底层模型能识图。主聊天的 Hermes > Squilla > OpenCode > Bridge 优先级、追问与单次调用各自的顺序、未知 apiStyle 和旧配置的多 flag 行为都保留；没有新增存储键或网络能力探测。
+
+Bridge 的 `tool.id` 经 `toolCallId` 元数据进入该回合的 steps。ID 仅接受非空字符串，逐字保留，不压缩空白或截断；run、task、审批编号不能冒充工具编号。已证实提供原生工具编号的桥通道先接入，其他通道继续兼容无编号事件。编号关联使同名并行调用可以跨 note、逆序完成，target/summary 不充当身份。没有新 start 的同 ID 终局重放保持幂等，后报失败会更新结果，旧成功终局重放不能擦掉已记录的失败；已完成后显式新 start 可开启同 ID 的下一次调用。完整 started+done 序列重放与真实 ID 复用无法仅凭 ID 区分，因此不承诺整个序列幂等。没有编号时仍只使用原相邻名称规则，不把带编号与不带编号的条目猜配。
+
+`pushTurnStep` 的返回值是账本是否变动，新增和原地结果更新都触发防抖的 durable flush。真实 handler 测试使用逐次 structuredClone 的 storage 桩：先持久化 started，再在零文字 delta 下收到 failed，恢复记录和最终助手条目必须保存原 ID 与失败结果。步骤 ID 不进入模型面的注记，原有历史逐字与三轮前缀契约不变。原始协议的取消、审批等待、专用追问会话和正文/思考渲染本批保持原语义；后续统一需先通过这些契约测试。
+
+### 历史验证记录（从 handlers/AGENTS.md 搬迁）
+
+以下是 2026-10-23 的历史证据，不代表本次重新进行了真机验证。
+
+- Tests：`lib-turn-steps`(37)、`bridge-client`(+4)、`inflight-turn-salvage`(+3，含真实 `handle()` 验 flush 调用点)。**变异红数**：不剥字段 5、不注入注记 3、挂回 user 消息 1、backfill 丢账本 1、按 target 去重 2、全折叠 1。⚠ 两次假阳性教训：① 重写测试时「字段不进请求」整组被删空只剩注释，删掉 strip 仍全绿；② 「两轮传同一 history 只改 userText」的前缀测试永远会过。**改这个文件后必须重跑变异，不能只看绿**。
+
+- **真机验证（2026-10-23，Playwright + 真实 unpacked 扩展 + mock bridge/LLM 双服务，11/11）**：bridge 发 `started→failed` 的事件对，账本落成**一条** `ok:false`（此前按 target 比较会把一次调用拆成「进行中」+「失败」两行——mock bridge 忠实复刻 agent-bridge 的 `… (failed)` detail 后缀，真机当场抓到）；切到 LLM 后请求里出现 `command: npm run deploy (failed) ✗`，`"steps":` 从不出现；连续两轮 user/assistant 序列严格前缀（比较须按 `[role, content]` 规范化——JSON 键序不是 wire 契约，用 `JSON.stringify` 直接比会假红）。
+
+
 ---
 
 > 源头：AGENTS.md「Provider API styles」、chat/subchat-handler、provider-resolver、agent 各节；ADR-0004 / 0007 / 0010。同步于 2026-11-03（取消判定单点；sseDataPayload 移居 sse-reader）。同步于 2026-10-15（审批卡并发堆叠）。
