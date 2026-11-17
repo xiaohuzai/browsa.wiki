@@ -40,7 +40,13 @@ background.js（service worker，单一消息路由器）
 
 ## SW 死亡收尸：durable 在途回合记录（2026-10-13）
 
-保活闹钟（30s 周期 vs Chrome 30s 空闲击杀）只是尽力而为——SW 仍可能在流式中途被杀（内存压力、扩展重载），而它一死所有 Map 陪葬：不落库、无错误，重开面板的 `STREAM_PEEK` 只会说不在流式中。真实事故（2026-10-13 OpenSquilla 回合整轮蒸发）催生了 durable 镜像：`initStreamState` 在 `chrome.storage.session` 种一条记录（索引键 `browsa.inflightTurns` + 每 tab `browsa.inflightTurn.<tabId>`），delta 防抖落盘（1s，acc 尾部截断 512KB），一切终止路径删除记录。下一次 SW 醒来时 `salvageDurableTurns()`（模块加载时踢一脚、按生命周期 memoize；`STREAM_PEEK` 在回答「不在流式中」之前 await 同一个 promise）把已流出文本按同一套 origin/bg 路由补成 `{ interrupted: true }` 条目（`persistTurnEntry` 的 `fromDurable`——不传的话后台流的收尸会漏进 live history），peek 以**每 tab 读一次**的 `recovered: true` 回答，面板据此重渲一次。面板已关时到来的真实（非中止）错误会盖 ERROR tombstone 并清 streamState——此前状态会变僵尸，重开面板 resume 一条已死的流转到永远。收尸保持非空才收（首个 delta 前死亡无可收——用户轮本就已在历史里）。
+保活闹钟只是尽力而为：SW 仍可能在回合中途退出，内存 Map 随之消失。`initStreamState` 在 `chrome.storage.session` 建立镜像（索引 `browsa.inflightTurns` 与每 tab 的 `browsa.inflightTurn.<tabId>`）；正文和工具步骤按 1 秒防抖落盘，正文只镜像末尾 512KB。共享索引与镜像的写入跨标签串行。下次 SW 醒来时，`salvageDurableTurns()` 与 `STREAM_PEEK` 继续按原会话/后台路由恢复，并让面板重渲一次。
+
+镜像中有非空正文**或至少一条有效工具步骤**时可恢复。纯步骤记录的助手正文保持空串，中断元数据保存在 `steps[*].recovery` 中，面板显示中断提示和已知步骤；只有开始事件、未看到结果的步骤显示「结果未知」。LLM 注记和切换 agent 的上下文都保留这些步骤。真正空记录或只有 note 的镜像不生成消息。纯步骤记录的随机恢复编号只保存在存储侧的步骤里，并在既有 history/session 锁内去重，避免历史写入后、镜像删除前再次崩溃造成重复；带正文的恢复沿用旧格式，在这个崩溃窗口仍可能重复；旧镜像先持久化编号，写失败则保留供重试。显式弃置或无正文时主动停止，会抑制后续镜像写入并记录弃置标记；标记未写成或写失败时不能保证崩溃后不重现，收到写失败结果时面板会提示。
+
+这里仅能恢复已经写入镜像的内容：1 秒防抖仍有短暂丢失窗口。`chrome.storage.session` 能跨 SW 重启保留，但浏览器重启或扩展重载、更新、禁用会清空；它不是可重放的 agent 任务或跨浏览器重启日志。已有带正文的普通取消和原会话路由保持原语义。Tests：`inflight-turn-salvage`、`lib-sidepanel-render-history`、`lib-sidepanel-streaming`、`lib-turn-steps`。
+
+发送身份与预检（2026-11-17）：每个回合带 `turnId` 贯穿 CHAT / STREAM_ABORT / STREAM_RELEASE，旧回合迟到的取消或释放不能误杀新回合。盖新用户气泡前，面板先跑 `PREPARE_CHAT`（解析该 tab 的待恢复记录）并钉住 `expectedHistoryState` = {activeSessionId, historyGeneration, historyLen}；CHAT 落库时不匹配即以 `HistoryChangedError` 拒绝，而不是写进已变化的对话。`historyGeneration` 在预检里铸造（`storage.ensureHistoryGeneration`），保证首次发送比较相等。显式清空先确认后台已落盘弃置（`durableDiscarded`）才清历史；未确认则告警并保留对话。Tests：`lib-sidepanel-preflight`、`lib-sidepanel-streaming`、`inflight-turn-salvage`。
 
 完成窗口竞态（2026-10-14 字段报告）是收尸的孪生问题：回合可能在面板重建窗口内**完成**——DONE 落库在 `renderHistory` 的 init 读历史之后、STREAM_PEEK 又在 `clearStreamState` 之后才应答——回复在库里却两头没接住。修复复用同一套 tombstone：PEEK 的 not-in-flight 分支现在**非消费地**检查 `terminalTombstones`（`peekTerminalTombstone`；其他路径的一次性 take 语义不变），回 `{ inFlight: false, justFinished: true }`，面板走与 `recovered` 相同的路径重渲一次。
 
