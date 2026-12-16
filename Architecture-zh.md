@@ -103,6 +103,8 @@ background.js（service worker，单一消息路由器）
 
 五个延迟入库 case（`ATTACH_SCREENSHOT_CONFIRM` / `ATTACH_PDF_CONFIRM` / `ATTACH_OFFICE_CONFIRM` / `ATTACH_ASR_CONFIRM` / `ASR_FRESH_URLS`）原样搬进 `lib/handlers/attach-confirm-handler.js`（`handleAttachConfirm` + `ATTACH_CONFIRM_TYPES`；`handle()` 用一次 `has()` 路由）。它们是一个家族——各自收尾一个面板发起的延迟附加管线并落库——存储配方（attachId 盖章 / 条目组装 / 追加 / boundUnseenImageBytes / 摘要踢一脚）单点在 `lib/handlers/attach-store.js` 的 `storeAttachment()`。行为 pin（同一批 confirm 测试）：screenshot 传 `summarize:false`；ASR 传 `summarizeText`（预提示字幕稿，防 VIDEO_NOTE_HINT 顶翻阈值边界）；office ext 缺省时 header 不带格式注。五份内联模式能力表 + 延迟派发键合为一张表 `lib/attach-modes.js`（`ATTACH_MODE_CAPS` + `DEFERRED_HANDOFFS`），ATTACH_PAGE 与 attach-orchestrator 共读；asr-pending **刻意不是表行**（它的 handoff 是行为性的，需要 `all.asr` 设置）。`lib/constants.js` 持有共享的 `VIDEO_NOTE_HINT`/`PAGE_CONTEXT_PREFIX`。
 
+`readTextPrefix` 按字节分块解码 UTF-8，到达上限时取消读取。站点指令先读至多 32 KiB，再去除首尾空白并保留前 8,000 个字符。小宇宙节目页只在前 3 MiB 内查找音频。Bridge 和 OpenCode 的错误摘要最多显示 300 个字符，旧桥图片上限判定检查前 32 KiB。
+
 ## PDF 图形抽取（视觉附加，2026-09）——两个调试故事
 
 wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图与矢量图会被静默丢掉。opt-in 的 `opts.extractFigures` 路径（`extractPdfFigures`）检测含图页、**裁剪真实图区**（非整页渲染）、配对 caption，产出 `figureImages` `[{url, caption, page}]`。检测（`classifyPageOps` 纯函数，每页一次 `getOperatorList()`，检测期不渲染）：有任一栅格图像 op，或矢量 op ≥ 40 且文字 op < 40（图表签名），即含图页。唯一漏网——高文字矢量页（vec≥40 且 text≥40，matplotlib 图的轴标签把文字顶过阈值）——只对这类歧义页用 `getTextContent()` 查 `Figure N` caption 定夺（控制成本；无 caption 的高文字矢量页——表格、划线伪代码框——被正确排除，朴素的 vecOps-only 门会误收它们、让它们在预算内挤掉真图）。
@@ -137,6 +139,8 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 **Agent 过程面（2026-09-11/12/13）**：subchat-handler 三个 agent 分支（Hermes runs / opencode / bridge）都推 `SUBCHAT_TOOL_PROGRESS` / `SUBCHAT_APPROVAL` / `SUBCHAT_CLARIFY`；卡内渲染与主面板同款的 pre-bubble 进度行与审批/澄清卡，按 `data-sub-id`（而非 tabId）pin（全部收敛进 `turn-chrome.js` + `tool-tier.js`，无卡内副本）。回复经 SUBCHAT 键孪生消息 `SUBCHAT_APPROVAL_RESPOND`/`SUBCHAT_CLARIFY_RESPOND` 中继；pending 条目存 subchat-handler 自己的 reqKey 键控 Map（`agentPendingKey(subId)`——2026-10-15 堆叠，见下）。finalize/stop/fail 跑 `clearTurnChrome(el)`。「思考中… Ns」等待指示器从发送跑到首个事件（agent 供应商每请求新建 agent，此前整个 prefill+推理窗口卡面全静默）。回合收尾对齐：TOOL_PROGRESS 文本累积、DONE 折成同一款 `<details class="tool-history">`（中止丢弃、仅 DONE 折叠）；`SUBCHAT_DONE.usage` 同时吃 OpenAI 与 Hermes runs 两套字段，渲染同款 token chip（t/s + 时长）。
 
 **并发审批堆叠（2026-10-15，qoder 现场报告）**：审批/澄清 pending 条目曾按 surface 单槽键控（`pendingApprovals.set(tabId, …)`），且 `showApprovalCard` 开头就 `removeAgentCards()` 清场——同一 surface 的第二个并发审批事件会覆盖第一条（requestId 永久丢失、agent 干等），旧卡从 DOM 消失，还有窄竞态：应答在途时槽位被覆盖，给 A 的「允许」错配到 B 的 requestId 上。桥侧先把自家适配器的审批串行化（agent-bridge v0.9.0——消灭了现实触发点，但那是兼容层不是治本）；browsa 随后治本：每条 pending 按 `agentPendingKey(scope)`（`<tabId|subId>::<seq>`）键控，APPROVAL/CLARIFY chunk 带 `reqKey`，卡片**堆叠**（按 reqKey 去重、插到最后一张卡后保持请求顺序），`APPROVAL_RESPOND`/`CLARIFY_RESPOND` 按 reqKey 精确路由、答成即删（失败则条目与卡片都保留供重试），回合收尾/中止按 scope 清扫，STREAM_PEEK 的 in-flight 分支返回 `pendingAgentCards`——面板重开时流正停在等审批会把未决卡重新挂上，而不是留下一个只能等 idle-stop 收尸的无人可答回合。行为地板：approval-clarify.test.mjs（reqKey 路由/答成删/PEEK 补挂/创建点 pin）+ lib-detail-thread.test.mjs（两事件→两卡→各答各的，变异验证）。
+
+主聊与追问共用 `createAgentPending`。每次收到事件都先核对当前回合的所有权，再生成请求键、保存回复路由和显示载荷，最后通知面板。两个入口分别管理自己的未决请求和推送通道。桥接审批复用发起回合时选定的端点和密钥。
 
 **↑/↓ 召回自有 scope（2026-09-21 用户拍板；ADR-0006）**：卡输入有自己的召回清单（`createInputHistory({storageKey:'subchatInputHistory'})`，模块级、所有卡共享——每张卡各一份空清单会让 ↑ 毫无用处），与主 composer **刻意分离**：卡内 ↑ 只召回追问，绝不召回主聊天发送。`send()` 先 `pushInputHistory(q)` 再 `resetHistoryNav(input)` **然后才清空**——顺序有讲究：reset 会把 pre-nav 草稿写回输入框，反序会把已清空的输入又填上。草稿现在随卡片一起持久化（见下条）；召回表仍是独立的 storage key/scope。
 
@@ -207,6 +211,8 @@ wasm markdown 转换器与 pdf.js `getTextContent()` 都是纯文本：栅格图
 **回合归属在每个出口都完整。** subchat 的 `SUBCHAT_CHUNK/DONE/ERROR` 推送带 per-send 归属门——此前只有 finally 有门，停止后立刻重发的竞态会让旧流（从 `takeTurnUsage` 的 await 恢复）用旧全文定稿新回合的气泡。`STREAM_RELEASE` 带回合身份（第二个面板消费者迟到的 release 可能清掉新回合的状态连同其 durable 收尸记录）。`gcStreamState` 经 `clearStreamState` 删除，被 GC 的僵尸不会把 durable 镜像留在索引里等下一次 salvage 灌进错误历史。`wireChatStreamPort` 的 DONE/ERROR 终态清理（keepalive/GOODBYE/disconnect/controller 置空/RELEASE/reconcile/drain）进 `finally`——追问卡 finalize 早已修过的同一事故类，主聊天侧现在对称。
 
 **气泡替换是一个事务。** `swapBubbleContent`（detail-thread.js）拥有每次 innerHTML 替换的 capture→swap→reinsert→refresh；八处手写配方已经漂移（cancelStream 缺 `refreshDetailHighlights`，Esc 取消后引文高亮静默消失）。选区门现在拒绝 `.detail-thread-card` 内的宿主——卡中卡重开面板后永远无法回锚（findHostBubble/anchorCandidates 只认顶层气泡）。
+
+即使替换或装饰气泡时抛错，也要在卡片回位后用新文本节点重建引用高亮。重试清空内容时保留 `refresh: false`，等最终渲染再恢复。
 
 **durable 回合同批加固。** `pushChunk` 在 bg 门**之前**记终态 tombstone（后台化的流曾在切回时搁浅）；`readDurableTurns` 跳过活回合（SW 醒来竞态曾删掉新回合的镜像）；溢出续写从裁剪后的 `activeHistory` 重建而非原始 `sendHistory`（续写曾再次溢出被静默吞掉）。
 
