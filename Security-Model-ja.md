@@ -31,7 +31,7 @@ ASR のダウンロードには、CDN が受け入れる `Referer`/`Origin`/Cook
 
 ページは、LLM の読者に向けた指示を隠せる。3 層:
 1. `<template>` 要素と HTML コメントは、Readability がパースする前に剥がされる;
-2. CSS 非表示の要素（display/visibility/opacity/font-size:0/サイズ 0 のボックス）は「生の」ドキュメント上で印を付け、クローンから剥がし、その後印を外す（ページが変異したまま残されることはない）。textContent が空でない要素だけを検査する（コストに上限）;
+2. CSS 非表示の要素（display/visibility/opacity/font-size:0/サイズ 0 のボックス — `display:contents` はサイズ 0 の条件の対象外。そもそもボックスを生成しないため。これを隠れと判定して、これで包まれたページ全体を一度失った、2026-12-18）は「生の」ドキュメント上で印を付け、クローンから剥がし、その後印を外す（ページが変異したまま残されることはない）。textContent が空でない要素だけを検査する（コストに上限）;
 3. 出力テキストはゼロ幅文字、制御文字、未ペアの UTF-16 サロゲートを剥がす（ペア認識の正規表現 — 一括剥がしは正しい絵文字も殺す）。
 
 `chrome.scripting.executeScript` がシリアライズするのはちょうど 1 個の関数 — ヘルパーは注入される関数の内側にネストせねばならない（ADR-0009。`countImages` はモジュールレベルの兄弟関数で、実 Chrome では ReferenceError を投げたが、本体を連結していたテストは何も見えなかった）。
@@ -40,7 +40,7 @@ ASR のダウンロードには、CDN が受け入れる `Referer`/`Origin`/Cook
 
 - Cookie 同意のクリック: コンテナゲート + 危険語の拒否（購入/削除/支払い/クリア/リセット … の両言語）。
 - 「続きを読む」の展開: ナビゲーション可能な `<a href>` は決してクリックしない（実事故: ブランドのリンクが添付の途中でタブを遷移させた）。chrome 領域は除外（nav/aside/[role=…]。GitHub のメガメニューと labuladong の事故の後に硬化）。クリックで開いたダイアログは cancel ラベルの操作で閉じ、そのパスは停止する。
-- lazyload 目的のスクロールはシグナルゲート付き（lazy/virtualized のシグナルが存在するときだけ）。描画抑止は `<html>` への `opacity:0` で行う（`visibility` は決して使わない — ページ自身のリビール演出が永久に固まることがある）。scrollY は常に復元する。
+- スクロールはシグナルゲート付き（scroll-reveal／lazy／virtualized のシグナルがあるときだけ — フォールドより下に `opacity:0` のまま ≥300 文字を保つページでは、先にリビール掃引を行う。ドキュメントが隠れている間は決して行わない: そこでは何も現れない）。描画抑止は `<html>` への `opacity:0` で行う（`visibility` は決して使わない — ページ自身のリビール演出が永久に固まることがある）。すべてのスクロールは `behavior: 'instant'` で、このフェーズがページのスタイルを編集することはない。scrollX と scrollY は常に復元する。
 - GitHub の `/blob/` URL は、ページ自動操作を完全にバイパスする raw 高速パスを取る（開かれたメニューがクローン DOM を汚染した — 実例）。
 
 ## 拡張オリジンの 3 形態（ゲートウェイのオリジン許可リストを作る前に読むこと）
@@ -55,4 +55,4 @@ ASR のダウンロードには、CDN が受け入れる `Referer`/`Origin`/Cook
 
 ---
 
-> 権威版: [Security-Model（英語）](Security-Model) / [Security-Model-zh（中文）](Security-Model-zh) — AI による初翻スナップショット、同期日 2026-10-01。
+> 権威版: [Security-Model（英語）](Security-Model) / [Security-Model-zh（中文）](Security-Model-zh) — AI による初翻スナップショット、同期日 2026-10-01。2026-12-19 同期（hidden-mark パスの `display:contents` 除外、リビール掃引、instant スクロール、両軸の復元）。

@@ -40,7 +40,7 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 
 页面可以埋「给 LLM 看的指令」。三层防御：
 1. `<template>` 与 HTML 注释在 Readability 解析前剥除；
-2. CSS 隐藏元素（display/visibility/opacity/font-size:0/零尺寸盒）在**活**文档上打标、克隆后剥除、随后即刻去标（页面不留变异）；只剩含非空 textContent 的元素参与检查（控成本）；
+2. CSS 隐藏元素（display/visibility/opacity/font-size:0/零尺寸盒——`display:contents` 不受零尺寸子句管辖，它根本不生成盒；曾把整页包在其中的它判为隐藏、整页被剥，2026-12-18）在**活**文档上打标、克隆后剥除、随后即刻去标（页面不留变异）；只剩含非空 textContent 的元素参与检查（控成本）；
 3. 输出文本剥零宽字符、控制字符、**未配对 UTF-16 代理项**（pair-aware 正则——一刀切会杀掉合法 emoji）。
 
 `executeScript` 只序列化单个注入函数——helper 必须内嵌（ADR-0009；`countImages` 曾因是模块级兄弟而在真 Chrome ReferenceError，测试拼接了函数体所以看不出来）。
@@ -50,7 +50,7 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 - 点 cookie 同意按钮：容器门 + 危险词否决（购买/删除/支付/清除/重置…中英）。
 - 展开 read-more：**不点任何可导航的 `<a href>`**（真事故：品牌链接导致 mid-attach 跳页）；chrome 区排除（nav/aside/[role=…]，GitHub 巨型菜单与 labuladong 事故各加固一轮）；点开后弹出的对话框按取消文案关闭并终止本轮。
 - **点击安全策略是有单一 owner 的数据（2026-11-03）**：危险词表与 chrome 排除选择器此前手抄在四个注入函数里（漂移真实发生过一次——clickIndexed 停在旧短表），靠源码文本 lockstep 守一致。现在是 page-extractor.js 的模块级常量，经 `executeScript` 的 `args` 注入——ADR-0009 禁的是共享兄弟**函数**（只序列化一个函数体），不禁可序列化的**数据**，且 `inject(args)` 通道本就存在。**否决谓词读与枚举器相同的标签面**：`interactiveSnapshot` 按 aria-label 给控件编号，所以 `clickIndexed`/`safeClick` 按 textContent + aria-label 双重否决——空文字的 `<button aria-label="删除账户">` 曾被编号、喂给模型并点击，否决全程失明（已复现；点击带用户 Cookie 执行）。
-- 滚动加载**信号门控**（有懒加载/虚拟列表信号才滚）；滚动用 `opacity:0` 抑制绘制（不用 visibility——会被页面自己的 reveal 编排卡死）；scrollY 恒恢复。
+- 滚动**信号门控**（有滚动显现/懒加载/虚拟列表信号才滚——首屏之下有 ≥300 字符停在 `opacity:0` 的页面，先做一遍滚动显现扫描——文档隐藏时不做，那里什么都显现不了）；滚动用 `opacity:0` 抑制绘制（不用 visibility——会被页面自己的 reveal 编排卡死）；每次滚动都带 `behavior: 'instant'`，该阶段不改页面样式；scrollX、scrollY 恒恢复。
 - GitHub `/blob/` 直接走 raw fast-path，跳过页面自动化（菜单污染克隆 DOM 的真案例）。
 
 ## 扩展 origin 三形态（OpenSquilla/网关类 origin 白名单必读）
@@ -65,7 +65,7 @@ ASR 下载需要 CDN 认的 `Referer`/`Origin`/cookie。会话级 DNR 规则，`
 
 ---
 
-> 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-11-03（SSRF 尾点/`::` 加固 + syndication 包络复用；site-relay 类型白名单 + 相等 lockstep；点击安全策略作为注入数据 + aria-label 否决面）。同步于 2026-10-23。
+> 源头：AGENTS.md 渲染 sanitizer 三坑、preExtractCleanup、DNR、扩展 ID 细则等节；ADR-0008 / 0009。同步于 2026-12-19（hidden-mark 豁免 display:contents；滚动显现扫描、instant 滚动、两轴还原）。同步于 2026-11-03（SSRF 尾点/`::` 加固 + syndication 包络复用；site-relay 类型白名单 + 相等 lockstep；点击安全策略作为注入数据 + aria-label 否决面）。同步于 2026-10-23。
 
 >
 > 相关页：[渲染管线](Rendering-Pipeline-zh) · [架构](Architecture-zh)

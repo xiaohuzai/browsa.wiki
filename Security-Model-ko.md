@@ -31,7 +31,7 @@ ASR 다운로드는 CDN이 받아주는 `Referer`/`Origin`/쿠키가 필요하�
 
 페이지는 LLM 독자를 겨냥한 지시를 숨길 수 있다. 세 층:
 1. `<template>` 요소와 HTML 주석은 Readability가 파스하기 전에 제거된다;
-2. CSS 숨김 요소(display/visibility/opacity/font-size:0/제로 크기 박스)는 LIVE 문서에서 표시되고, 클론에서 제거된 뒤, 표시가 해제된다(페이지는 결코 변형된 채 남지 않는다); 비지 않은 textContent를 가진 요소만 검사된다(비용 상한);
+2. CSS 숨김 요소(display/visibility/opacity/font-size:0/제로 크기 박스 — `display:contents`는 크기 0 조항의 적용 대상이 아니다. 애초에 박스를 만들지 않기 때문이다. 이것을 숨김으로 판정했다가 이것으로 감싼 페이지 전체를 한 번 잃었다, 2026-12-18)는 LIVE 문서에서 표시되고, 클론에서 제거된 뒤, 표시가 해제된다(페이지는 결코 변형된 채 남지 않는다); 비지 않은 textContent를 가진 요소만 검사된다(비용 상한);
 3. 출력 텍스트는 제로폭 문자, 제어 문자, 짝이 없는 UTF-16 서러게이트를 떼어낸다(짝 인식 정규식 — 무차별 제거는 정당한 이모지를 죽인다).
 
 `chrome.scripting.executeScript`는 정확히 하나의 함수를 직렬화한다 — 헬퍼는 주입되는 함수 안에 중첩되어야 한다(ADR-0009; `countImages`는 모듈 수준 형제였고 실제 Chrome에서 ReferenceError를 던졌는데, 본문을 이어붙인 테스트는 아무것도 보지 못했다).
@@ -40,7 +40,7 @@ ASR 다운로드는 CDN이 받아주는 `Referer`/`Origin`/쿠키가 필요하�
 
 - 쿠키 동의 클릭: 컨테이너 게이트 + 위험 단어 거부권(구매/삭제/지불/비우기/초기화 … 두 언어 모두).
 - 더보기 확장: 내비게이션 가능한 `<a href>`는 절대 클릭하지 않는다(실제 사건: 브랜드 링크가 첨부 도중 탭을 내비게이션했다); 크롬 영역 제외(nav/aside/[role=…], GitHub 메가메뉴와 labuladong 사건 후 강화); 클릭으로 열린 대화상자는 취소 라벨 컨트롤로 닫고 그 패스를 멈춘다.
-- lazyload용 스크롤은 SIGNAL 게이트다(lazy/가상화 신호가 존재할 때만); 페인트 억제는 `<html>`에 `opacity:0`을 쓴다(절대 `visibility`가 아니다 — 페이지 자체의 리빌 안무가 끼일 수 있다); scrollY는 언제나 복원된다.
+- 스크롤은 SIGNAL 게이트다(scroll-reveal/lazy/가상화 신호가 존재할 때만 — 폴드 아래에 `opacity:0`인 채 ≥300자를 유지하는 페이지는 먼저 리빌 스윕을 한다. 문서가 숨겨진 동안에는 결코 하지 않는다: 거기서는 아무것도 나타나지 않는다); 페인트 억제는 `<html>`에 `opacity:0`을 쓴다(절대 `visibility`가 아니다 — 페이지 자체의 리빌 안무가 끼일 수 있다); 모든 스크롤은 `behavior: 'instant'`이며 이 단계는 페이지 스타일을 건드리지 않는다; scrollX와 scrollY는 언제나 복원된다.
 - GitHub `/blob/` URL은 페이지 자동화를 전부 우회하는 raw 빠른 경로를 탄다(열린 메뉴가 클론 DOM을 오염 — 실제 사건).
 
 ## 세 가지 확장-오리진 형태 (게이트웨이 오리진 허용목록 전에 읽어라)
@@ -56,4 +56,4 @@ ASR 다운로드는 CDN이 받아주는 `Referer`/`Origin`/쿠키가 필요하�
 ---
 
 > 원본 출처: AGENTS.md sanitizer-gotchas, preExtractCleanup, DNR, extension-ID 절; ADR-0008 / 0009.
-> 권위판: [Security-Model(영어)](Security-Model) / [Security-Model-zh(중국어)](Security-Model-zh) — AI 초벌 번역 스냅숏, 동기화 2026-10-01.
+> 권위판: [Security-Model(영어)](Security-Model) / [Security-Model-zh(중국어)](Security-Model-zh) — AI 초벌 번역 스냅숏, 동기화 2026-10-01. 2026-12-19 동기화(hidden-mark 패스의 `display:contents` 제외, 리빌 스윕, instant 스크롤, 두 축 복원).

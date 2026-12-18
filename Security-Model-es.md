@@ -31,7 +31,7 @@ Las descargas de ASR necesitan `Referer`/`Origin`/cookies aceptados por el CDN. 
 
 Las páginas pueden ocultar instrucciones destinadas a un lector LLM. Tres capas:
 1. los elementos `<template>` y los comentarios HTML se eliminan antes de que Readability parsee;
-2. los elementos ocultos por CSS (display/visibility/opacity/font-size:0/cajas de tamaño cero) se marcan en el documento EN VIVO, se eliminan del clon y luego se desmarcan (la página nunca queda mutada); solo se comprueban los elementos con textContent no vacío (coste acotado);
+2. los elementos ocultos por CSS (display/visibility/opacity/font-size:0/cajas de tamaño cero — `display:contents` queda exento de la cláusula de tamaño cero, ya que no genera caja alguna; juzgarlo oculto una vez dejó sin nada una página entera envuelta en él, 2026-12-18) se marcan en el documento EN VIVO, se eliminan del clon y luego se desmarcan (la página nunca queda mutada); solo se comprueban los elementos con textContent no vacío (coste acotado);
 3. el texto de salida elimina caracteres de ancho cero, caracteres de control y surrogates UTF-16 NO EMPAREJADOS (regex consciente de pares — un borrado indiscrimado mataría emoji legítimos).
 
 `chrome.scripting.executeScript` serializa exactamente UNA función — los helpers deben anidarse dentro de la función inyectada (ADR-0009; `countImages` era un hermano a nivel de módulo y lanzaba ReferenceError en Chrome real, mientras que los tests, que concatenaban los cuerpos, no veían nada).
@@ -40,7 +40,7 @@ Las páginas pueden ocultar instrucciones destinadas a un lector LLM. Tres capas
 
 - Clics de consentimiento de cookies: acotados por contenedor + veto por palabras de peligro (purchase/delete/pay/clear/reset … en ambos idiomas).
 - Expansión de «leer más»: nunca hace clic en ningún `<a href>` navegable (incidente real: un enlace de marca navegó la pestaña a mitad del adjunto); se excluyen las regiones chrome (nav/aside/[role=…], endurecido tras los incidentes del mega-menú de GitHub y de labuladong); los diálogos abiertos por un clic se cierran vía controles etiquetados como cancelar y la pasada se detiene.
-- El scroll para lazyload está ACOTADO POR SEÑALES (solo cuando existen señales lazy/virtualizadas); la supresión del paint usa `opacity:0` en `<html>` (nunca `visibility` — la coreografía de revelado de las propias páginas puede atascarla); scrollY siempre se restaura.
+- El scroll está ACOTADO POR SEÑALES (solo cuando existen señales de scroll-reveal, lazy o virtualizadas — las páginas que mantienen ≥300 caracteres a `opacity:0` bajo el pliegue reciben antes un barrido de revelado, nunca en un documento oculto: allí nada se revela); la supresión del paint usa `opacity:0` en `<html>` (nunca `visibility` — la coreografía de revelado de las propias páginas puede atascarla); cada scroll es `behavior: 'instant'` y la fase nunca edita los estilos de la página; scrollX y scrollY siempre se restauran.
 - Las URLs de GitHub `/blob/` toman una vía rápida raw que omite por completo la automatización de página (los menús abiertos contaminaban el DOM clonado — caso real).
 
 ## Las tres formas de origen de la extensión (leer antes de cualquier allowlist de orígenes de gateway)
@@ -55,4 +55,4 @@ El ID mostrado en `chrome://extensions` es la única verdad de referencia. Los g
 
 ---
 
-> Versiones autoritativas: [Security-Model (inglés)](Security-Model) / [Security-Model-zh (chino)](Security-Model-zh) — instantánea de primera traducción por IA, sincronizada el 2026-10-01.
+> Versiones autoritativas: [Security-Model (inglés)](Security-Model) / [Security-Model-zh (chino)](Security-Model-zh) — instantánea de primera traducción por IA, sincronizada el 2026-10-01. Sincronizada el 2026-12-19 (exención de `display:contents` en la pasada de marcas ocultas; barrido de revelado, scroll instantáneo, restauración de ambos ejes).

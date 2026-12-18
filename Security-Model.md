@@ -40,7 +40,7 @@ ASR downloads need CDN-accepted `Referer`/`Origin`/cookies. Session-scoped DNR r
 
 Pages can hide instructions meant for an LLM reader. Three layers:
 1. `<template>` elements and HTML comments are stripped before Readability parses;
-2. CSS-hidden elements (display/visibility/opacity/font-size:0/zero-size boxes) are marked on the LIVE document, stripped from the clone, then un-marked (the page is never left mutated); only elements with non-empty textContent are checked (bounded cost);
+2. CSS-hidden elements (display/visibility/opacity/font-size:0/zero-size boxes — `display:contents` is exempt from the zero-size clause, since it generates no box at all; judging it hidden once stripped a whole page wrapped in it, 2026-12-18) are marked on the LIVE document, stripped from the clone, then un-marked (the page is never left mutated); only elements with non-empty textContent are checked (bounded cost);
 3. Output text strips zero-width chars, control characters, and UNPAIRED UTF-16 surrogates (pair-aware regex — a blanket strip would kill legitimate emoji).
 
 `chrome.scripting.executeScript` serializes exactly ONE function — helpers must be nested inside the injected function (ADR-0009; `countImages` was a module-level sibling and threw ReferenceError in real Chrome while tests, which concatenated the bodies, saw nothing).
@@ -50,7 +50,7 @@ Pages can hide instructions meant for an LLM reader. Three layers:
 - Cookie-consent clicks: container-gated + danger-word veto (purchase/delete/pay/clear/reset … in both languages).
 - Read-more expansion: never clicks any navigable `<a href>` (real incident: a brand link navigated the tab mid-attach); chrome regions excluded (nav/aside/[role=…], hardened after the GitHub mega-menu and labuladong incidents); dialogs opened by a click are dismissed via cancel-labelled controls and the pass stops.
 - **The click-safety policy is data with one owner (2026-11-03)**: the danger-word list and chrome-exclusion selectors used to be hand-copied into four injected functions (drift already happened once — clickIndexed sat on an older short list), guarded by a source-text lockstep. They are now module-level constants in page-extractor.js injected via `executeScript`'s `args` — ADR-0009 forbids shared sibling FUNCTIONS (only one function body is serialized), not serializable DATA, and the `inject(args)` channel already existed. **The veto reads the same label surface the enumerator uses**: `interactiveSnapshot` numbers controls by aria-label, so `clickIndexed`/`safeClick` veto on textContent + aria-label — an icon-only `<button aria-label="删除账户">` with empty text was enumerated, fed to the model, and clicked with the veto blind (reproduced; the click runs with the user's cookies).
-- Scroll-for-lazyload is SIGNAL-GATED (only when lazy/virtualized signals exist); paint suppression uses `opacity:0` on `<html>` (never `visibility` — pages' own reveal choreography can wedge it); scrollY always restored.
+- Scrolling is SIGNAL-GATED (only when scroll-reveal, lazy-load or virtualization signals exist — pages keeping ≥300 chars at `opacity:0` below the fold get a reveal sweep first, never in a hidden document: nothing reveals there); paint suppression uses `opacity:0` on `<html>` (never `visibility` — pages' own reveal choreography can wedge it); every scroll is `behavior: 'instant'` and the phase never edits the page's styles; scrollX and scrollY always restored.
 - GitHub `/blob/` URLs take a raw fast-path that bypasses page automation entirely (opened menus polluted the cloned DOM — real case).
 
 ## The three extension-origin forms (read before any gateway origin allowlist)
@@ -65,7 +65,7 @@ The ID shown in `chrome://extensions` is the only ground truth. Local gateways u
 
 ---
 
-> Source of truth: AGENTS.md sanitizer-gotchas, preExtractCleanup, DNR, extension-ID sections; ADR-0008 / 0009. Synced 2026-11-03 (SSRF trailing-dot/`::` hardening + syndication envelope reuse; site-relay type whitelist + equality lockstep; click-safety policy as injected data + aria-label veto surface). Synced 2026-10-23.
+> Source of truth: AGENTS.md sanitizer-gotchas, preExtractCleanup, DNR, extension-ID sections; ADR-0008 / 0009. Synced 2026-12-19 (display:contents exemption in the hidden-mark pass; scroll-reveal sweep, instant scrolling, both-axis restore). Synced 2026-11-03 (SSRF trailing-dot/`::` hardening + syndication envelope reuse; site-relay type whitelist + equality lockstep; click-safety policy as injected data + aria-label veto surface). Synced 2026-10-23.
 
 >
 > Related: [Rendering Pipeline](Rendering-Pipeline) · [Architecture](Architecture)
