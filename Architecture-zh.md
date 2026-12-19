@@ -380,7 +380,7 @@ LaTeXML 适配的三个坑（都是真机抓到的）：
 
 **滚动条迁到标准属性。** `*` 上 `scrollbar-color` / `scrollbar-width: thin`——通配是刻意的：`scrollbar-width` 不继承（只写 `html` 会让内层滚动容器停在默认宽度），`scrollbar-color` 才继承。旧的 `::-webkit-scrollbar` 4px 规则只保留在 `@supports not (scrollbar-color: auto)` 内（minimum_chrome_version 116，标准支持始于 121）；`.outline-rail-strip` 之类的类规则仍可覆盖为 `none`。拇指用 `--fg-dim` 保证 ≥3:1 对比度（WCAG 1.4.11）。
 
-**选区追问按钮：特性门后的锚定定位。** `CSS.supports('anchor-name')` / `position-anchor` 存在时（Chrome 125+），选区 rect 处的零尺寸标记成为锚，按钮用 `anchor()` inset + `position-try-fallbacks: flip-block, flip-inline`——贴近视口底部时翻到选区上方而不是被裁。旧构建保持内联 rect 路径。刻意不用 popover：light dismiss 会在 mousedown 读选区前清掉它。真实 Chrome 已验证（翻转 + 6px 间距）；jsdom 钉住两条分支。Tests: `lib-detail-thread`。
+**选区追问按钮：特性门后的锚定定位。** `CSS.supports('anchor-name')` / `position-anchor` 存在时（Chrome 125+），选区 rect 处的零尺寸标记成为锚，按钮用 `anchor()` inset + `position-try-fallbacks: flip-block, flip-inline`——贴近视口底部时翻到选区上方而不是被裁。旧构建保持内联 rect 路径。刻意不用 popover：light dismiss 会在 mousedown 读选区前清掉它。**标记必须先于按钮进入 DOM，且样式表的 `anchor-name` 与 `position-anchor` 必须是同一个锚名。** 元素只能锚定在 DOM 顺序上排在它之后的被定位元素。标记从一开始就加在按钮之后（`bf76abe`，2026-11-11），所以锚从未被采纳，`anchor()` 一律退化成 `auto`，按钮落在静态位置——左上角——从 v0.45.3 一直到 2026-12-19 修复。jsdom 没有布局、看不到这个结果，所以回归用例钉的是产生症状的两个契约，而不是症状本身。Chrome 159 上用发布版本的代码实测：v0.45.2 八个场景按钮都贴在选区下方，v0.45.3 八个场景都在 (0,0)，修复后贴在选区下方、贴底时翻到上方。已知局限（内联路径时代就如此，未改）：选区比视口高时按钮落在视口外。Tests: `lib-detail-thread`。
 
 **聊天重试阶梯成为纯决策模块。** `lib/handlers/chat-failure-ladder.js` 拥有判决顺序（abort > strip-reasoning > stub-overflow > 瞬态重试 > fail）与一次性预算；handler 只执行副作用（push/reset/rebuild/成功后落库），所有 P0 所有权门原样不动。reasoning 判决仍先于 overflow（更具体）；stub 无改动时带着已花预算回到同一分类器——与旧内联阶梯的 fall-through 完全一致。subchat 有意留在阶梯之外（ADR-0007）。Tests: `chat-failure-ladder`（表驱动）、`chat-reasoning-rejection`、`chat-turn-ownership`。
 
