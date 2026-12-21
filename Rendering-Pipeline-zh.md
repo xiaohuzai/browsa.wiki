@@ -28,9 +28,11 @@
 | ```markmap | `renderMarkmap` | markmap lib+view | 必须 `pre.replaceWith(wrapper)` **先于** `Markmap.create()`（布局要量文本）；`mm.rescale()` 是相对倍率，缩放走 `_markmapZoomBy` 绝对换算 |
 | ```smiles | `renderSmiles` | RDKit MinimalLib WASM | `get_mol`/`get_rxn`；**RDKit 兼任校验器**（化学不可能 → 显式错误条 + 保留原文）；描述符行（MW/logP/TPSA…）；暗色重描墨色但**保 CPK 杂原子色**（化学语义，禁 CSS 反色） |
 | ```pdb | `renderPdb` | Mol*（RAW 拷贝 IIFE） | `parsePdbBlock` 分类：RCSB ID / AlphaFold `AF-…-F1`（经 API 解析当前版本）/ 内联坐标；`applyPreset` 的 representation id 必须走 `representationPreset` 参数；WebGL 上下文有全局 Set 跟踪并 dispose（浏览器 ~16 个上限） |
-| ```dot | `renderDot` | @viz-js/viz（WASM 内联 base64） | 默认黑墨重映射 + 对比度救援；无效 DOT → 错误条 + 保留原文（无 AI 修复）；模型契约：`ID [label="…"]` 才合法；标签公式（`_x`/`^{…}`、成对 `$…$`）→ SVG tspan |
+| ```dot | `renderDot` | @viz-js/viz（WASM 内联 base64） | 默认黑墨重映射 + 对比度救援；无效 DOT → 确定性修复并重试一次，仍失败则错误条 + 保留原文（无 AI 修复）；模型契约：`ID [label="…"]` 才合法；标签公式（`_x`/`^{…}`、成对 `$…$`）→ SVG tspan |
 
 **DOT 标签公式（2026-10-21，用户报告）**：Graphviz 没有数学模式——`n×d_k` 会把下划线原样画出来，`QK^{T}` 会露出花括号。`dotMathParts`/`applyDotMathText`（纯函数，导出供测试）改写 `g.node text, g.edge text`：`_x`/`_{…}`/`^x`/`^{…}` 变成 `<tspan baseline-shift="sub|super" font-size="70%">`，成对 `$…$` 被剥掉，常见 LaTeX 算术/希腊字母映射成 Unicode（`\times`、`\cdot`、`\sqrt{…}`、`\frac{a}{b}` → `(a)/(b)`、`\alpha`、`\infty`、`\leq`、`\to`…）。Graphviz 是按字面（更宽的）文本量的节点框，所以转换只会让标签变窄——盒子永不裁字，不含脚标的标签逐字节不动。prompt 的 DOT 规则同步教这种写法（`label="QK^{T}\nn×d_k"`），新回复不必依赖后处理兜底。
+
+**DOT 解析失败后的修复是确定性的，不走 AI（2026-12-21，用户报告：`syntax error in line 30 near 'edge'`）**：`renderDot` 先按原样渲染，只有 Graphviz 抛错才跑 `repairDotSource` 并重试一次——修复后仍失败则显示最初的错误、保留原文。第一遍作用于整份源码：`quoteReservedDotIds`（纯函数，导出）。`node`、`edge`、`graph`、`subgraph`、`digraph`、`strict`（不分大小写）在 DOT 期望名字的任何位置都是关键字，所以叫 `edge` 的节点不能不加引号。报告的 RingSim 图里 `edge [label="Edge 算法"]` 对 Graphviz 是一条合法的**默认边属性**语句（本身那一行不报错），四行之后才在 `firmware -> edge` 失败。扫描器先分词——字符串、`<HTML 标签>` 与三种注释整体跳过——只在「只可能是名字」的位置给关键字加引号：边的两端、属性值、端口、(子)图的名字、`edge b`（从不是关键字形式）、紧接边运算符的属性列表。有一种形状光看语法定不了——裸的 `edge [...]` 既是一条合法的默认属性语句，又长得和这个节点自己的那一行一样——所以只有当这个词在源码别处已经是名字、且列表里有 `label=` 或裸字符串简写时才按节点处理；只写 `shape`/`style`/`fontname` 的方案行保持它几乎总是的默认语义。随后的逐行 pass（2026-10-25）修 `ID["text"]` → `ID [label="text"]`（2026-12-21 起带引号的 ID 之后也修）、边语句中间的属性列表、标签里的 `<br/>` 与语句级逗号。在这张图上的等价性：手工加引号的源码与修复产物在系统 Graphviz 16.1.2 下的 `dot -Tcanon` 输出逐字节相同（12 个节点、2 个 cluster），即真实扩展渲染出的那张图。prompt 的 `DOT_RULE` 现在也点明这些保留字；确定性这一层保留，因为已存的历史回复和别的模型仍会产出它们。测试：`lib-dot-render`（报告的图走真实 WASM 渲染器，外加各位置的规则）、`render-contract-lockstep`（prompt 钉契约）。
 
 **所有富文本面的公式渲染（2026-10-21 审计，用户问「其他富文本渲染还有可能公式不能正常渲染吗」）**：每个面的数学通道不同，审计时有三处是静默坏的。
 
